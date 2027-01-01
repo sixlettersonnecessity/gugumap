@@ -171,3 +171,20 @@ Terrain Diffusion 精炼插件：设置 `GEO_TERRAIN_DIFFUSION_DIR` 指向本地
 - 已支持 16384×8192 / 16384×7168 等 16K 工程元数据、打包与瓦片布局（如 64×28），交互演示默认 1024×560 以保证普通机器流畅。
 - Windows 上并发读取时 os.replace 可能瞬时 PermissionError，core/io_utils.py 已带短退避重试，避免接口偶发 500。
 - 可移植性：路径均通过环境变量或相对目录探测，不含本机私人绝对路径；`.gitignore` 已排除虚拟环境、`projects/`、`screenshots/` 与二进制大产物。
+
+---
+
+## 8. WebGL2 实时卫星材质渲染器（XUZHI-RENDER-WEBGL2-001）
+
+- 第五图层模式 **实时卫星 (WebGL2)**：底层 `<canvas id="glTerrain">`（WebGL2 实时地形/微材质）+ 顶层透明 `<canvas id="overlay2d">`（Canvas2D 矢量河网/洋流/经纬网/选中框/画笔/悬停），共用同一相机，缩放范围 0.8×–40×；浏览器不支持 WebGL2 时自动提示并回退烘焙瓦片。
+- 数据贴图由服务端按工程动态生成并缓存到 `projects/<name>/cache/webgl/`：`RG8` 16 位高程（R 高字节 / G 低字节 / B 陆海湖掩膜 / A 湿润提示，往返误差 < 0.5 m，默认 1024×560 工程双三次平滑升采样至 4096×2240）、RGBA 气候/坡度权重（湿润度 / 归一化温度 / 宏观坡度 / 林草权重，跟随真实气候与雨影；无气候输出时使用纬度+递减率回退）。
+- 6 组 512×512 无缝微材质（`scripts/prepare_materials.py` 基于 EOX Sentinel-2 Cloudless 2016，CC BY 4.0，署名与修改说明见 `web/assets/materials/SOURCES.md`）：`plains_fertile` / `forest_canopy` / `steppe_arid` / `rock_alpine` / `snow_ice` / `ocean_bed`，每组 albedo + micro_height（RGB：R=微高度，G/B=预计算微法线 XY）。
+- GLSL：六边形 3 采样随机旋转/偏移 Hex-Tiling（方差归一保对比度/亮度）、Height-Based Texture Splatting（`weight_i + micro_height_i * depth_factor` 竞争性窄窗口混合）、RG8 3×3 宏观法线 + 微法线扰动、低角度暖阳 + 冷石板蓝灰半球环境光、低频 Macro Variation。
+- 实时滑块：太阳方位角 0°–360°、太阳高度角 8°–75°、起伏夸张 0.5×–4.0×、材质平铺密度 0.5×–3.0×（60–144 FPS 零烘焙延迟）。
+- 服务端接口：`/api/webgl/manifest`、`/api/webgl/height`、`/api/webgl/weights`。
+- 新测试：`test_rg8_height_packing_precision`（往返误差 < 0.5 m）、`test_materials_manifest_and_attribution`（尺寸/成对/CC BY 4.0 署名）、`test_weights_packing_and_project_textures` 等。
+- 验收截图与真实浏览器验证（需先启动 `python server.py --port 8765` 且 `terra_nova` 已重算气候；需 Playwright + 本机 Edge）：
+
+      python tests/webgl_screenshots.py --base-url http://127.0.0.1:8765
+
+  输出到 `screenshots/`：`webgl_01_overview.png`、`webgl_02_zoom_12x.png`、`webgl_03_extreme_30x_snow_rock.png`、`webgl_04_sun_angle_compare.png`（含硬件 GPU 真实 FPS 与 15°/50° 对比）及 SwiftShader 软件渲染校验图 `webgl_swiftshader_check.png`；脚本同时断言无 pageerror / console error、无外网请求、非黑屏。

@@ -62,10 +62,32 @@
             <button data-layer="climate">柯本气候</button>
             <button data-layer="clay">白模</button>
             <button data-layer="terray" id="layerTerray">Terray 正射</button>
+            <button data-layer="webgl" id="layerWebgl" title="WebGL2 实时卫星材质（Hex-Tiling + Height-Blend）">实时卫星 (WebGL2)</button>
           </div>
           <label class="check-row"><input type="checkbox" id="showOcean"><span>显示洋流流线（零上陆 RK2）</span></label>
           <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
-          <div class="hint" id="layerHint">左键拖拽平移，滚轮缩放；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
+          <div class="hint" id="layerHint">左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
+        </div>
+        <div class="card webgl-card" id="webglCard">
+          <h3>实时卫星光照 <span class="badge b-pro">WebGL2</span></h3>
+          <div class="hint" id="webglStatus">未启用：点击 [实时卫星 (WebGL2)] 进入 Hex-Tiling + Height-Blend 实时着色。</div>
+          <div class="field-row">
+            <label>太阳方位角 <b id="sunAzimuthVal">205°</b></label>
+            <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="205">
+          </div>
+          <div class="field-row">
+            <label>太阳高度角 <b id="sunElevVal">38°</b></label>
+            <input type="range" id="sunElev" min="8" max="75" step="1" value="38">
+          </div>
+          <div class="field-row">
+            <label>起伏夸张倍率 <b id="reliefScaleVal">1.40×</b></label>
+            <input type="range" id="reliefScale" min="0.5" max="4.0" step="0.05" value="1.4">
+          </div>
+          <div class="field-row">
+            <label>材质平铺密度 <b id="tileDensityVal">1.00×</b></label>
+            <input type="range" id="tileDensity" min="0.5" max="4.0" step="0.05" value="1.0">
+          </div>
+          <div class="hint" id="webglMeta">RG8 16 位高程 · RGBA 气候/坡度权重 · 6 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
         </div>
         <div class="card">
           <h3>当前工程</h3>
@@ -154,7 +176,10 @@
     </aside>
 
     <section id="mapPanel">
-      <canvas id="map"></canvas>
+      <div id="map" aria-label="地图舞台（底层 WebGL2 地形 + 顶层 Canvas2D 矢量）">
+        <canvas id="glTerrain"></canvas>
+        <canvas id="overlay2d"></canvas>
+      </div>
       <div id="modePill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
       <div id="plotLabel"></div>
       <div id="hoverTip"></div>
@@ -165,6 +190,7 @@
         <button data-layer="climate">柯本气候</button>
         <button data-layer="clay">白模</button>
         <button data-layer="terray">Terray</button>
+        <button data-layer="webgl">实时卫星</button>
         <span class="sep"></span>
         <label class="inline-check"><input type="checkbox" id="showOceanPill"><span>洋流</span></label>
       </div>
@@ -328,6 +354,7 @@
 </div>
 
 <div id="toast"></div>
+<script src="/static/webgl_terrain.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>
 </html>

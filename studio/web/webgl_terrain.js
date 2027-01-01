@@ -1,0 +1,769 @@
+/* WebGL2 realtime satellite terrain renderer (Hex-Tiling + Height-Blend).
+ * Renders onto #glTerrain underneath the transparent #overlay2d vector canvas.
+ * Exposes window.WebGLTerrain { isSupported, create, version }.
+ */
+(function () {
+  'use strict';
+
+  var MATERIAL_IDS = ['plains_fertile', 'forest_canopy', 'steppe_arid', 'rock_alpine', 'snow_ice', 'ocean_bed'];
+  var texCacheSupport = null;
+
+  function isSupported() {
+    if (texCacheSupport !== null) return texCacheSupport;
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl2');
+      texCacheSupport = !!gl;
+    } catch (e) {
+      texCacheSupport = false;
+    }
+    return texCacheSupport;
+  }
+
+  var VERT_SRC = `#version 300 es
+precision highp float;
+void main() {
+  vec2 pos = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+  var FRAG_SRC = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+uniform sampler2D uHeight;
+uniform sampler2D uWeights;
+uniform sampler2D uAlbedo0;
+uniform sampler2D uAlbedo1;
+uniform sampler2D uAlbedo2;
+uniform sampler2D uAlbedo3;
+uniform sampler2D uAlbedo4;
+uniform sampler2D uAlbedo5;
+uniform sampler2D uMicro0;
+uniform sampler2D uMicro1;
+uniform sampler2D uMicro2;
+uniform sampler2D uMicro3;
+uniform sampler2D uMicro4;
+uniform sampler2D uMicro5;
+uniform vec3 uAlbMean0;
+uniform vec3 uAlbMean1;
+uniform vec3 uAlbMean2;
+uniform vec3 uAlbMean3;
+uniform vec3 uAlbMean4;
+uniform vec3 uAlbMean5;
+
+uniform vec2 uTexSize;
+uniform vec2 uCanvasPx;
+uniform float uDpr;
+uniform float uScale;
+uniform float uOffX;
+uniform float uOffY;
+uniform float uAspect;
+uniform float uElevMin;
+uniform float uElevMax;
+uniform float uSea;
+uniform float uSunAz;
+uniform float uSunEl;
+uniform float uRelief;
+uniform float uTileDensity;
+uniform float uMatSize;
+
+out vec4 outColor;
+
+const float PI = 3.141592653589793;
+const float SQRT3 = 1.7320508075688772;
+const float BASE_HEX_DENSITY = 48.0;
+const float HEX_TEX_SCALE = 1.55;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+vec3 srgbToLinear(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+vec3 linearToSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+}
+
+/* ---------- exact RG8 16-bit height decode ---------- */
+ivec2 wrapTexel(ivec2 p) {
+  ivec2 s = ivec2(uTexSize);
+  p.x = ((p.x % s.x) + s.x) % s.x;
+  p.y = clamp(p.y, 0, s.y - 1);
+  return p;
+}
+float decodeElev(vec4 d) {
+  float q = round(d.r * 255.0) * 256.0 + round(d.g * 255.0);
+  return uElevMin + (q / 65535.0) * (uElevMax - uElevMin);
+}
+vec3 decodeHTap(vec4 d) {
+  float m = round(d.b * 255.0);
+  float mask = m < 64.0 ? 0.0 : (m > 191.0 ? 1.0 : 0.5);
+  float hint = clamp((round(d.a * 255.0) - 1.0) / 254.0, 0.0, 1.0);
+  return vec3(decodeElev(d), mask, hint);
+}
+vec3 sampleHeightBilinear(vec2 uv) {
+  vec2 tc = uv * uTexSize - 0.5;
+  ivec2 i0 = ivec2(floor(tc));
+  vec2 f = fract(tc);
+  vec3 a = decodeHTap(texelFetch(uHeight, wrapTexel(i0), 0));
+  vec3 b = decodeHTap(texelFetch(uHeight, wrapTexel(i0 + ivec2(1, 0)), 0));
+  vec3 c = decodeHTap(texelFetch(uHeight, wrapTexel(i0 + ivec2(0, 1)), 0));
+  vec3 d = decodeHTap(texelFetch(uHeight, wrapTexel(i0 + ivec2(1, 1)), 0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+vec4 decodeWTap(vec4 d) {
+  return vec4(d.r, d.g, d.b, clamp((round(d.a * 255.0) - 1.0) / 254.0, 0.0, 1.0));
+}
+vec4 sampleWeightsBilinear(vec2 uv) {
+  vec2 tc = uv * uTexSize - 0.5;
+  ivec2 i0 = ivec2(floor(tc));
+  vec2 f = fract(tc);
+  vec4 a = decodeWTap(texelFetch(uWeights, wrapTexel(i0), 0));
+  vec4 b = decodeWTap(texelFetch(uWeights, wrapTexel(i0 + ivec2(1, 0)), 0));
+  vec4 c = decodeWTap(texelFetch(uWeights, wrapTexel(i0 + ivec2(0, 1)), 0));
+  vec4 d = decodeWTap(texelFetch(uWeights, wrapTexel(i0 + ivec2(1, 1)), 0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+/* ---------- Hex-Tiling: triangular lattice + barycentric 3-sample blend ---------- */
+void hexCellData(vec2 p, out vec2 c0, out vec2 c1, out vec2 c2,
+                 out vec2 id0, out vec2 id1, out vec2 id2, out vec3 w) {
+  float rowH = SQRT3 * 0.5;
+  float fy = p.y / rowH;
+  float fx = p.x - 0.5 * fy;
+  ivec2 base = ivec2(floor(vec2(fx, fy)));
+  float d0 = 1e9, d1 = 1e9, d2 = 1e9;
+  vec2 p0 = vec2(0.0), p1 = vec2(0.0), p2 = vec2(0.0);
+  vec2 i0 = vec2(0.0), i1 = vec2(0.0), i2 = vec2(0.0);
+  for (int j = -1; j <= 2; ++j) {
+    for (int i = -1; i <= 2; ++i) {
+      vec2 ijk = vec2(float(base.x + i), float(base.y + j));
+      vec2 c = vec2(ijk.x + 0.5 * ijk.y, rowH * ijk.y);
+      float d = dot(p - c, p - c);
+      if (d < d0) { d2=d1; p2=p1; i2=i1; d1=d0; p1=p0; i1=i0; d0=d; p0=c; i0=ijk; }
+      else if (d < d1) { d2=d1; p2=p1; i2=i1; d1=d; p1=c; i1=ijk; }
+      else if (d < d2) { d2=d; p2=c; i2=ijk; }
+    }
+  }
+  vec2 v0 = p1 - p0;
+  vec2 v1 = p2 - p0;
+  vec2 v2 = p - p0;
+  float den = v0.x * v1.y - v1.x * v0.y;
+  float bw1 = 0.0;
+  float bw2 = 0.0;
+  if (abs(den) > 1e-8) {
+    bw1 = (v2.x * v1.y - v1.x * v2.y) / den;
+    bw2 = (v0.x * v2.y - v2.x * v0.y) / den;
+  }
+  float bw0 = 1.0 - bw1 - bw2;
+  w = max(vec3(bw0, bw1, bw2), vec3(0.0));
+  float sw = w.x + w.y + w.z;
+  w = sw > 1e-5 ? w / sw : vec3(1.0 / 3.0);
+  /* smoothstep weights -> C1-continuous hex blend, no shading crease on cell borders */
+  w = w * w * (3.0 - 2.0 * w);
+  float sw2 = w.x + w.y + w.z;
+  w = sw2 > 1e-5 ? w / sw2 : vec3(1.0 / 3.0);
+  c0 = p0; c1 = p1; c2 = p2;
+  id0 = i0; id1 = i1; id2 = i2;
+}
+vec2 cellRot(vec2 id, float seed) {
+  vec2 h = hash22(id + vec2(seed * 17.31 + 0.37, seed * 31.17 + 0.91));
+  float ang = h.x * 6.2831853;
+  return vec2(cos(ang), sin(ang));
+}
+vec2 cellUV(vec2 p, vec2 c, vec2 id, float seed) {
+  vec2 h = hash22(id + vec2(seed * 17.31 + 0.37, seed * 31.17 + 0.91));
+  float ang = h.x * 6.2831853;
+  float cs = cos(ang);
+  float sn = sin(ang);
+  vec2 q = p - c;
+  vec2 r = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+  return r * HEX_TEX_SCALE + h.yx * 5.0 + seed * 0.617;
+}
+float varianceMixWeight(vec3 w) {
+  return max(sqrt(dot(w, w)), 0.68);
+}
+float sampleMicroAgg(vec3 s, vec3 w) {
+  float m = dot(s, w);
+  float ws = varianceMixWeight(w);
+  return clamp(0.5 + (m - 0.5) / ws, 0.0, 1.0);
+}
+vec3 sampleAlbedoAgg(vec3 a, vec3 b, vec3 c, vec3 w, vec3 mean) {
+  vec3 m = a * w.x + b * w.y + c * w.z;
+  float ws = varianceMixWeight(w);
+  return clamp(mean + (m - mean) / ws, 0.0, 1.0);
+}
+
+/* Sample a material (albedo + micro_height) with 3 rotated/offset hex samples.
+   Contrast & brightness are preserved by variance-normalised blending around
+   the material's mean colour. */
+#define SAMPLE_MATERIAL(IDX, ALB, MIC, MEAN, WW, OUTA, OUTM, OUTG)   {     vec2 hu0 = cellUV(hexP, c0, id0, float(IDX));     vec2 hu1 = cellUV(hexP, c1, id1, float(IDX));     vec2 hu2 = cellUV(hexP, c2, id2, float(IDX));     vec3 a0 = textureLod(ALB, hu0, matLod).rgb;     vec3 a1 = textureLod(ALB, hu1, matLod).rgb;     vec3 a2 = textureLod(ALB, hu2, matLod).rgb;     vec3 m0 = textureLod(MIC, hu0, matLod).rgb;     vec3 m1 = textureLod(MIC, hu1, matLod).rgb;     vec3 m2 = textureLod(MIC, hu2, matLod).rgb;     OUTA = mix(MEAN, sampleAlbedoAgg(a0, a1, a2, hw, MEAN), texDetail);     OUTM = sampleMicroAgg(vec3(m0.r, m1.r, m2.r), hw);     vec2 g0 = m0.gb * 2.0 - 1.0;     vec2 g1 = m1.gb * 2.0 - 1.0;     vec2 g2 = m2.gb * 2.0 - 1.0;     vec2 r0 = cellRot(id0, float(IDX));     vec2 r1 = cellRot(id1, float(IDX));     vec2 r2 = cellRot(id2, float(IDX));     g0 = vec2(r0.x * g0.x + r0.y * g0.y, -r0.y * g0.x + r0.x * g0.y);     g1 = vec2(r1.x * g1.x + r1.y * g1.y, -r1.y * g1.x + r1.x * g1.y);     g2 = vec2(r2.x * g2.x + r2.y * g2.y, -r2.y * g2.x + r2.x * g2.y);     OUTG = (g0 * hw.x + g1 * hw.y + g2 * hw.z) / max(varianceMixWeight(hw), 0.4);   }
+
+void main() {
+  vec2 screenCss = vec2(gl_FragCoord.x / uDpr, (uCanvasPx.y - gl_FragCoord.y) / uDpr);
+  vec2 uv = vec2((screenCss.x - uOffX) / uScale,
+                 (screenCss.y - uOffY) / (uScale * uAspect));
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    outColor = vec4(0.0);
+    return;
+  }
+
+  /* ---------- 16-bit macro terrain fields ---------- */
+  vec3 hd = sampleHeightBilinear(uv);
+  float elevM = hd.x;
+  float maskB = hd.y;
+  float hintA = hd.z;
+  vec4 wc = sampleWeightsBilinear(uv);
+  float moist = wc.r;
+  float tempN = wc.g;
+  float tempC = wc.g * 75.0 - 40.0;
+  float slopeW = wc.b;
+  float forestW = wc.a;
+
+  float landF = smoothstep(uSea - 22.0, uSea + 22.0, elevM);
+  float water = 1.0 - landF;
+  bool isLake = (maskB > 0.25 && maskB < 0.75);
+  float lat = 90.0 - uv.y * 180.0;
+  float cosLat = max(0.15, cos(radians(clamp(lat, -89.0, 89.0))));
+
+  /* 3x3 Sobel macro normal from bilinearly-interpolated RG8 metres (smooth, no texel stairs) */
+  float dUx = 1.0 / uTexSize.x;
+  float dUy = 1.0 / uTexSize.y;
+  float hL0 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y - dUy)).x;
+  float hT0 = sampleHeightBilinear(vec2(uv.x, uv.y - dUy)).x;
+  float hR0 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y - dUy)).x;
+  float hL1 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y)).x;
+  float hR1 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y)).x;
+  float hL2 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y + dUy)).x;
+  float hB2 = sampleHeightBilinear(vec2(uv.x, uv.y + dUy)).x;
+  float hR2 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y + dUy)).x;
+  float sobelX = (hR0 + 2.0 * hR1 + hR2) - (hL0 + 2.0 * hL1 + hL2);
+  float sobelY = (hL2 + 2.0 * hB2 + hR2) - (hL0 + 2.0 * hT0 + hR0);
+  float dxM = (360.0 / uTexSize.x) * 111320.0 * cosLat;
+  float dyM = (180.0 / uTexSize.y) * 111320.0;
+  float gx = sobelX / (8.0 * dxM);
+  float gy = sobelY / (8.0 * dyM);
+  float macroExag = 82.0 * uRelief;
+  vec3 macroN = normalize(vec3(-gx * macroExag, -gy * macroExag, 1.0));
+
+  /* Hex-Tiling lattice coordinates (isotropic in world/map units) */
+  vec2 hexP = vec2(uv.x, uv.y * uAspect) * (BASE_HEX_DENSITY * uTileDensity);
+  vec2 c0, c1, c2, id0, id1, id2;
+  vec3 hw;
+  hexCellData(hexP, c0, c1, c2, id0, id1, id2, hw);
+
+  /* micro detail fades out at low zoom so the overview stays clean and calm */
+  float tileScreenPx = uScale / max(1.0, BASE_HEX_DENSITY * uTileDensity * HEX_TEX_SCALE);
+  float microFade = smoothstep(26.0, 105.0, tileScreenPx);
+  float texDetail = smoothstep(16.0, 62.0, tileScreenPx);
+  /* explicit mip LOD shared by all hex samples: no derivative spike / dotted seam on cell borders */
+  float matLod = max(0.0, log2(uMatSize / max(1e-4, tileScreenPx * uDpr)));
+
+  /* ---------- material weights ---------- */
+  float snowBase = smoothstep(0.52, 0.29, tempN);
+  float highAlt = smoothstep(2500.0, 4200.0, elevM);
+  float snow = clamp(snowBase * (0.72 + 0.50 * highAlt) +
+                     highAlt * smoothstep(0.52, 0.38, tempN) * 0.35, 0.0, 1.0);
+  snow = smoothstep(0.14, 0.74, snow);
+  float rock = slopeW * 1.80 + smoothstep(2100.0, 4300.0, elevM) * 0.68 + (1.0 - tempN) * 0.16;
+  rock *= (0.52 + 0.48 * smoothstep(600.0, 2400.0, elevM));
+  rock = clamp(rock, 0.0, 1.0);
+  rock = max(rock, snow * 0.72);
+  float forest = forestW * (1.0 - 0.86 * snow) * (1.0 - 0.55 * smoothstep(0.35, 0.9, slopeW));
+  float steppe = (1.0 - smoothstep(0.16, 0.50, moist)) * (1.0 - 0.9 * snow) * (1.0 - 0.55 * forest);
+  float plains = clamp((1.0 - 0.92 * forest) * (1.0 - 0.85 * steppe) * (1.0 - snow) *
+                       (1.0 - 0.75 * smoothstep(0.35, 0.95, slopeW)), 0.05, 1.0);
+  float wSnow = snow * 1.05;
+  float wRock = rock * 0.95;
+  float wForest = forest;
+  float wSteppe = steppe;
+  float wPlains = plains;
+
+  /* ---------- land: Height-Based Texture Splatting ---------- */
+  vec3 landSrgb = vec3(0.0);
+  float landMicro = 0.5;
+  vec2 landGrad = vec2(0.0);
+  if (landF > 0.002) {
+    vec3 albP = vec3(0.0); float micP = 0.5; vec2 grdP = vec2(0.0);
+    vec3 albF = vec3(0.0); float micF = 0.5; vec2 grdF = vec2(0.0);
+    vec3 albS = vec3(0.0); float micS = 0.5; vec2 grdS = vec2(0.0);
+    vec3 albR = vec3(0.0); float micR = 0.5; vec2 grdR = vec2(0.0);
+    vec3 albW = vec3(0.0); float micW = 0.5; vec2 grdW = vec2(0.0);
+    if (wPlains > 0.012) { SAMPLE_MATERIAL(0, uAlbedo0, uMicro0, uAlbMean0, wPlains, albP, micP, grdP); }
+    if (wForest > 0.012) { SAMPLE_MATERIAL(1, uAlbedo1, uMicro1, uAlbMean1, wForest, albF, micF, grdF); }
+    if (wSteppe > 0.012) { SAMPLE_MATERIAL(2, uAlbedo2, uMicro2, uAlbMean2, wSteppe, albS, micS, grdS); }
+    if (wRock > 0.012) { SAMPLE_MATERIAL(3, uAlbedo3, uMicro3, uAlbMean3, wRock, albR, micR, grdR); }
+    if (wSnow > 0.012) { SAMPLE_MATERIAL(4, uAlbedo4, uMicro4, uAlbMean4, wSnow, albW, micW, grdW); }
+
+    float wsum = wPlains + wForest + wSteppe + wRock + wSnow + 1e-4;
+    float weights[5];
+    float micros[5];
+    vec2 grads[5];
+    vec3 cols[5];
+    weights[0] = wPlains / wsum; micros[0] = micP; cols[0] = albP; grads[0] = grdP;
+    weights[1] = wForest / wsum; micros[1] = micF; cols[1] = albF; grads[1] = grdF;
+    weights[2] = wSteppe / wsum; micros[2] = micS; cols[2] = albS; grads[2] = grdS;
+    weights[3] = wRock / wsum;   micros[3] = micR; cols[3] = albR; grads[3] = grdR;
+    weights[4] = wSnow / wsum;   micros[4] = micW; cols[4] = albW; grads[4] = grdW;
+
+    float depth = 0.56 * mix(0.0, 1.0, microFade);
+    float scores[5];
+    float mx = -1e9;
+    for (int i = 0; i < 5; i++) {
+      float act = smoothstep(0.015, 0.14, weights[i]);
+      float sc = weights[i] + (micros[i] - 0.5) * depth * act;
+      scores[i] = sc;
+      if (sc > mx) mx = sc;
+    }
+    float contrast = 0.042;
+    float ks[5];
+    float ksum = 0.0;
+    for (int i = 0; i < 5; i++) {
+      float k = smoothstep(0.0, contrast, scores[i] - (mx - contrast));
+      ks[i] = k;
+      ksum += k;
+    }
+    for (int i = 0; i < 5; i++) {
+      float kk = ks[i] / max(ksum, 1e-5);
+      landSrgb += cols[i] * kk;
+      landMicro += micros[i] * kk;
+      landGrad += grads[i] * kk;
+    }
+  }
+
+  /* ---------- ocean / lake ---------- */
+  vec3 oceanSrgb = vec3(0.0);
+  float oceanMicro = 0.5;
+  vec2 oceanGrad = vec2(0.0);
+  if (water > 0.002) {
+    vec3 albO = vec3(0.0); float micO = 0.5; vec2 grdO = vec2(0.0);
+    SAMPLE_MATERIAL(5, uAlbedo5, uMicro5, uAlbMean5, 1.0, albO, micO, grdO);
+    float depthM = max(0.0, uSea - elevM);
+    float shelf = 1.0 - smoothstep(0.0, 680.0, depthM);
+    float shelf2 = 1.0 - smoothstep(680.0, 3000.0, depthM);
+    float shelfMix = pow(shelf, 1.45);
+    vec3 deepNavy = vec3(0.070, 0.170, 0.315);
+    vec3 shelfTeal = vec3(0.145, 0.430, 0.520);
+    vec3 oceanBase = mix(deepNavy, shelfTeal, shelfMix);
+    vec3 bedRatio = albO / max(uAlbMean5, vec3(0.02));
+    oceanSrgb = clamp(oceanBase * mix(vec3(1.0), bedRatio, 0.72), 0.0, 1.0);
+    oceanSrgb *= (0.78 + 0.34 * shelf2);
+    if (isLake) {
+      oceanSrgb = mix(oceanSrgb, vec3(0.075, 0.225, 0.255) * (0.8 + 0.4 * bedRatio.g), 0.75);
+    }
+    oceanMicro = micO;
+    oceanGrad = grdO;
+  }
+
+  /* ---------- blend water/land + micro normal ---------- */
+  vec3 baseSrgb = mix(oceanSrgb, landSrgb, landF);
+  float microBlend = mix(oceanMicro, landMicro, landF);
+
+  vec2 microGrad = mix(oceanGrad, landGrad, landF) * microFade;
+  float microStrength = 0.85 * uRelief;
+  vec3 N = normalize(vec3(macroN.x - microGrad.x * microStrength * landF,
+                          macroN.y + microGrad.y * microStrength * landF,
+                          macroN.z));
+  vec3 waterN = normalize(vec3(macroN.x * 0.22 - microGrad.x * microStrength * 0.10,
+                               macroN.y * 0.22 + microGrad.y * microStrength * 0.10,
+                               0.92));
+  N = normalize(mix(waterN, N, landF));
+
+  /* ---------- dynamic sun + cool hemisphere ambient ---------- */
+  float az = radians(uSunAz);
+  float el = radians(uSunEl);
+  vec3 L = vec3(sin(az) * cos(el), -cos(az) * cos(el), sin(el));
+  float elN = clamp((uSunEl - 8.0) / (75.0 - 8.0), 0.0, 1.0);
+  vec3 sunWarm = vec3(1.0, 0.58, 0.30);
+  vec3 sunCool = vec3(1.0, 0.96, 0.90);
+  vec3 sunColor = mix(sunWarm, sunCool, smoothstep(0.0, 0.55, elN)) *
+                  (0.55 + 0.85 * sin(el));
+  float ndl = max((dot(N, L) + 0.08) / 1.08, 0.0);
+  vec3 skyAmb = vec3(0.34, 0.44, 0.58);
+  vec3 groundAmb = vec3(0.11, 0.12, 0.15);
+  float hemi = 0.5 + 0.5 * N.z;
+  vec3 ambient = mix(groundAmb, skyAmb, hemi) * 1.02;
+  float ao = mix(0.84, 1.0, smoothstep(0.12, 0.80, microBlend));
+  ao = mix(1.0, ao, landF);
+
+  /* ---------- macro colour variation ---------- */
+  float warmP = 0.5 + 0.5 * sin(2.0 * PI * (uv.x * 2.0 + uv.y * 1.0) + 1.7);
+  float macroVar = 0.55 * sin(2.0 * PI * (uv.x * 3.0 + 0.35) +
+                              0.9 * sin(2.0 * PI * uv.y * 2.0)) +
+                   0.45 * sin(2.0 * PI * (uv.x * 7.0 - 0.6) +
+                              1.4 * cos(2.0 * PI * uv.y * 3.0 + 0.5));
+  vec3 albedoLin = srgbToLinear(baseSrgb);
+  albedoLin *= (1.0 + 0.065 * macroVar);
+  albedoLin *= mix(vec3(1.0), vec3(1.055, 1.005, 0.94), warmP * 0.30);
+
+  vec3 lit = albedoLin * (sunColor * ndl + ambient * ao);
+  /* subtle ocean sun glint */
+  vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
+  float spec = pow(max(dot(normalize(mix(N, vec3(0.0, 0.0, 1.0), 0.55)), Hv), 0.0), 48.0);
+  lit += sunColor * spec * water * 0.06;
+  lit = lit / (1.0 + 0.08 * lit);
+  vec3 outRgb = linearToSrgb(clamp(lit, 0.0, 1.0));
+  outColor = vec4(outRgb, 1.0);
+}
+`;
+
+  function compile(gl, type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      var info = gl.getShaderInfoLog(sh) || 'shader compile failed';
+      gl.deleteShader(sh);
+      throw new Error(info);
+    }
+    return sh;
+  }
+
+  function createProgram(gl) {
+    var vs = compile(gl, gl.VERTEX_SHADER, VERT_SRC);
+    var fs = compile(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      var info = gl.getProgramInfoLog(prog) || 'program link failed';
+      gl.deleteProgram(prog);
+      throw new Error(info);
+    }
+    return prog;
+  }
+
+  async function fetchBitmap(url) {
+    var res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + url);
+    var blob = await res.blob();
+    if (window.createImageBitmap) {
+      try {
+        return await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      } catch (e1) {
+        try { return await createImageBitmap(blob); } catch (e2) { /* fall through */ }
+      }
+    }
+    return await new Promise(function (resolve, reject) {
+      var u = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(u); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(u); reject(new Error('image decode failed: ' + url)); };
+      img.src = u;
+    });
+  }
+
+  function uploadTexture(gl, unit, image, o) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    if (image && image.close) { try { image.close(); } catch (e) {} }
+    if (o && o.mipmap) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, o && o.clampT ? gl.CLAMP_TO_EDGE : gl.REPEAT);
+    return tex;
+  }
+
+  function create(canvas) {
+    if (!isSupported()) return null;
+    var gl = null;
+    try {
+      gl = canvas.getContext('webgl2', {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance'
+      });
+    } catch (e) { gl = null; }
+    if (!gl) return null;
+
+    var dbgExt = gl.getExtension('WEBGL_debug_renderer_info');
+    var rendererName = dbgExt ? String(gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+
+    var prog = null;
+    var u = {};
+    var vao = null;
+    var textures = { height: null, weights: null, albedo: [], micro: [] };
+    var uniformNames = [
+      'uHeight', 'uWeights', 'uAlbedo0', 'uAlbedo1', 'uAlbedo2', 'uAlbedo3', 'uAlbedo4', 'uAlbedo5',
+      'uMicro0', 'uMicro1', 'uMicro2', 'uMicro3', 'uMicro4', 'uMicro5',
+      'uAlbMean0', 'uAlbMean1', 'uAlbMean2', 'uAlbMean3', 'uAlbMean4', 'uAlbMean5',
+      'uTexSize', 'uCanvasPx', 'uDpr', 'uScale', 'uOffX', 'uOffY', 'uAspect',
+      'uElevMin', 'uElevMax', 'uSea', 'uSunAz', 'uSunEl', 'uRelief', 'uTileDensity', 'uMatSize'
+    ];
+    try {
+      prog = createProgram(gl);
+      for (var i = 0; i < uniformNames.length; i++) {
+        u[uniformNames[i]] = gl.getUniformLocation(prog, uniformNames[i]);
+      }
+      vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.useProgram(prog);
+      gl.uniform1i(u.uHeight, 0);
+      gl.uniform1i(u.uWeights, 1);
+      for (var a = 0; a < 6; a++) {
+        gl.uniform1i(u['uAlbedo' + a], 2 + a);
+        gl.uniform1i(u['uMicro' + a], 8 + a);
+      }
+    } catch (e) {
+      return { error: String(e && e.message || e) };
+    }
+
+    var ctrl = {
+      canvas: canvas,
+      gl: gl,
+      renderer: rendererName,
+      ready: false,
+      loading: false,
+      error: null,
+      manifest: null,
+      key: null,
+      pendingKey: null,
+      width: 0,
+      height: 0,
+      cssW: 0,
+      cssH: 0,
+      dpr: 1,
+      frameTimes: [],
+      fps: 0,
+      frames: 0,
+      lastError: null,
+      albMeans: [[0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]],
+      matSize: 512,
+      onUpdate: null,
+      onError: null,
+      _token: 0
+    };
+
+    ctrl.setSize = function (cssW, cssH, dpr) {
+      ctrl.cssW = Math.max(1, cssW);
+      ctrl.cssH = Math.max(1, cssH);
+      ctrl.dpr = dpr || 1;
+      var pw = Math.max(1, Math.round(ctrl.cssW * ctrl.dpr));
+      var ph = Math.max(1, Math.round(ctrl.cssH * ctrl.dpr));
+      if (canvas.width !== pw) canvas.width = pw;
+      if (canvas.height !== ph) canvas.height = ph;
+    };
+
+    ctrl._disposeTextures = function () {
+      var g = ctrl.gl;
+      if (textures.height) g.deleteTexture(textures.height);
+      if (textures.weights) g.deleteTexture(textures.weights);
+      for (var j = 0; j < 6; j++) {
+        if (textures.albedo[j]) g.deleteTexture(textures.albedo[j]);
+        if (textures.micro[j]) g.deleteTexture(textures.micro[j]);
+      }
+      textures = { height: null, weights: null, albedo: [], micro: [] };
+      ctrl.ready = false;
+    };
+
+    ctrl.loadState = function (state) {
+      if (!state) return;
+      var key = [state.name, state.width, state.height, state.terrain_version,
+        state.climate_version, state.river_version, state.climate_stale ? 1 : 0].join('|');
+      if (key === ctrl.key || key === ctrl.pendingKey) return;
+      ctrl.pendingKey = key;
+      var token = ++ctrl._token;
+      ctrl.loading = true;
+      ctrl.error = null;
+      var base = '/api/webgl/manifest?project=' + encodeURIComponent(state.name) + '&_=' + Date.now();
+      fetch(base, { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error('manifest HTTP ' + r.status + ': ' + t.slice(0, 200)); });
+        return r.json();
+      }).then(function (man) {
+        if (token !== ctrl._token) return null;
+        if (!man || !man.materials_ok) {
+          throw new Error('材质库缺失：请先运行 python scripts/prepare_materials.py');
+        }
+        var byId = {};
+        for (var k = 0; k < man.materials.length; k++) byId[man.materials[k].id] = man.materials[k];
+        var matList = [];
+        for (var m = 0; m < MATERIAL_IDS.length; m++) {
+          var mm = byId[MATERIAL_IDS[m]];
+          if (!mm) throw new Error('缺少微材质：' + MATERIAL_IDS[m]);
+          matList.push(mm);
+        }
+        var jobs = [
+          fetchBitmap(man.height_url),
+          fetchBitmap(man.weights_url)
+        ];
+        for (var n = 0; n < matList.length; n++) {
+          jobs.push(fetchBitmap(matList[n].albedo));
+          jobs.push(fetchBitmap(matList[n].micro_height));
+        }
+        return Promise.all(jobs).then(function (imgs) {
+          if (token !== ctrl._token) {
+            for (var q = 0; q < imgs.length; q++) {
+              if (imgs[q] && imgs[q].close) { try { imgs[q].close(); } catch (e) {} }
+            }
+            return;
+          }
+          var g = ctrl.gl;
+          var oldProg = prog;
+          try {
+            ctrl._disposeTextures();
+            var texH = uploadTexture(g, 0, imgs[0], { mipmap: false, clampT: true });
+            var texW = uploadTexture(g, 1, imgs[1], { mipmap: false, clampT: true });
+            textures.height = texH;
+            textures.weights = texW;
+            for (var t = 0; t < 6; t++) {
+              textures.albedo[t] = uploadTexture(g, 2 + t, imgs[2 + t * 2], { mipmap: true });
+              textures.micro[t] = uploadTexture(g, 8 + t, imgs[2 + t * 2 + 1], { mipmap: true });
+              var mrgb = matList[t].mean_rgb;
+              if (mrgb && mrgb.length === 3) {
+                ctrl.albMeans[t] = [mrgb[0] / 255.0, mrgb[1] / 255.0, mrgb[2] / 255.0];
+              }
+            }
+            gl.useProgram(prog);
+            for (var s = 0; s < 6; s++) {
+              gl.uniform3f(u['uAlbMean' + s], ctrl.albMeans[s][0], ctrl.albMeans[s][1], ctrl.albMeans[s][2]);
+            }
+            ctrl.manifest = man;
+            ctrl.matSize = (matList[0] && matList[0].size) || 512;
+            ctrl.width = imgs[0].width || man.tex_width;
+            ctrl.height = imgs[0].height || man.tex_height;
+            ctrl.key = key;
+            ctrl.pendingKey = key;
+            ctrl.ready = true;
+            ctrl.loading = false;
+            ctrl.error = null;
+            if (ctrl.onUpdate) ctrl.onUpdate(ctrl);
+          } catch (err) {
+            ctrl.loading = false;
+            ctrl.ready = false;
+            ctrl.error = String(err && err.message || err);
+            ctrl.lastError = ctrl.error;
+            if (ctrl.onError) ctrl.onError(new Error(ctrl.error));
+          }
+        });
+      }).catch(function (err) {
+        if (token !== ctrl._token) return;
+        ctrl.loading = false;
+        ctrl.ready = false;
+        ctrl.error = String(err && err.message || err);
+        ctrl.lastError = ctrl.error;
+        if (ctrl.onError) ctrl.onError(new Error(ctrl.error));
+      });
+    };
+
+    ctrl.draw = function (view, params) {
+      var g = ctrl.gl;
+      var now = performance.now();
+      ctrl.frames++;
+      ctrl.frameTimes.push(now);
+      while (ctrl.frameTimes.length > 2 && now - ctrl.frameTimes[0] > 700) ctrl.frameTimes.shift();
+      if (ctrl.frameTimes.length > 1) {
+        var span = now - ctrl.frameTimes[0];
+        ctrl.fps = span > 0 ? (ctrl.frameTimes.length - 1) * 1000.0 / span : 0;
+      }
+      if (!ctrl.ready || !view) return false;
+      g.viewport(0, 0, g.drawingBufferWidth, g.drawingBufferHeight);
+      g.disable(g.DEPTH_TEST);
+      g.disable(g.BLEND);
+      g.clearColor(0, 0, 0, 0);
+      g.clear(g.COLOR_BUFFER_BIT);
+      g.useProgram(prog);
+      g.bindVertexArray(vao);
+      g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, textures.height);
+      g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, textures.weights);
+      for (var i = 0; i < 6; i++) {
+        g.activeTexture(g.TEXTURE0 + 2 + i); g.bindTexture(g.TEXTURE_2D, textures.albedo[i]);
+        g.activeTexture(g.TEXTURE0 + 8 + i); g.bindTexture(g.TEXTURE_2D, textures.micro[i]);
+      }
+      g.uniform2f(u.uTexSize, ctrl.width, ctrl.height);
+      g.uniform2f(u.uCanvasPx, g.drawingBufferWidth, g.drawingBufferHeight);
+      g.uniform1f(u.uDpr, g.drawingBufferWidth / Math.max(1, ctrl.cssW));
+      g.uniform1f(u.uScale, view.scale);
+      g.uniform1f(u.uOffX, view.offX);
+      g.uniform1f(u.uOffY, view.offY);
+      g.uniform1f(u.uAspect, view.worldAspect);
+      g.uniform1f(u.uElevMin, ctrl.manifest.height_min_m);
+      g.uniform1f(u.uElevMax, ctrl.manifest.height_max_m);
+      g.uniform1f(u.uSea, ctrl.manifest.sea_level_m);
+      g.uniform1f(u.uSunAz, params.sunAzimuth);
+      g.uniform1f(u.uSunEl, params.sunElev);
+      g.uniform1f(u.uRelief, params.relief);
+      g.uniform1f(u.uTileDensity, params.tileDensity);
+      g.uniform1f(u.uMatSize, ctrl.matSize || 512.0);
+      g.drawArrays(g.TRIANGLES, 0, 3);
+      g.bindVertexArray(null);
+      return true;
+    };
+
+    ctrl.clear = function () {
+      var g = ctrl.gl;
+      g.viewport(0, 0, g.drawingBufferWidth, g.drawingBufferHeight);
+      g.clearColor(0, 0, 0, 0);
+      g.clear(g.COLOR_BUFFER_BIT);
+    };
+
+    ctrl.getInfo = function () {
+      var man = ctrl.manifest || {};
+      return {
+        supported: true,
+        ready: ctrl.ready,
+        loading: ctrl.loading,
+        error: ctrl.error,
+        renderer: ctrl.renderer,
+        key: ctrl.key,
+        fps: Math.round(ctrl.fps * 10) / 10,
+        frames: ctrl.frames,
+        texture_width: ctrl.width,
+        texture_height: ctrl.height,
+        height_min_m: man.height_min_m,
+        height_max_m: man.height_max_m,
+        height_step_m: man.height_step_m,
+        max_roundtrip_error_m: man.max_roundtrip_error_m,
+        has_climate: man.has_climate,
+        climate_fallback: man.climate_fallback,
+        materials: man.materials ? man.materials.length : 0,
+        materials_ok: !!man.materials_ok,
+        materials_attribution: man.materials_attribution || ''
+      };
+    };
+
+    return ctrl;
+  }
+
+  window.WebGLTerrain = {
+    version: '1.0',
+    MATERIAL_IDS: MATERIAL_IDS,
+    isSupported: isSupported,
+    create: create,
+    // same camera formula as the fragment shader; used by alignment self-checks
+    screenToUv: function (view, x, y) {
+      return {
+        u: (x - view.offX) / view.scale,
+        v: (y - view.offY) / (view.scale * view.worldAspect)
+      };
+    }
+  };
+})();

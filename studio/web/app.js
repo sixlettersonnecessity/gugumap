@@ -37,6 +37,10 @@
     terrainLastDab: null,
     tileImgs: new Map(),
     renderQueued: false,
+    webglParams: { sunAzimuth: 205, sunElev: 38, relief: 1.4, tileDensity: 1.0 },
+    glCtrl: null,
+    webglRaf: 0,
+    webglStatusAt: 0,
     hoverTimer: null,
     legendCollapsed: false,
     toastTimer: null,
@@ -115,10 +119,11 @@
     var cw = Math.max(100, panel.clientWidth);
     var ch = Math.max(100, panel.clientHeight);
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var canvas = $('map');
+    var canvas = $('overlay2d');
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     App.canvasSize = { w: cw, h: ch, dpr: dpr };
+    if (App.glCtrl) App.glCtrl.setSize(cw, ch, dpr);
     requestRender();
   }
   function fitView() {
@@ -376,19 +381,54 @@
     ctx.setLineDash([]);
     ctx.restore();
   }
+  function drawGraticule(ctx) {
+    var st = App.state;
+    if (!st) return;
+    var s = App.view.scale;
+    var worldH = s * worldAspect();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(App.view.offX, App.view.offY, s, worldH);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(196,220,244,.13)';
+    ctx.lineWidth = 1;
+    for (var lon = -150; lon <= 150; lon += 30) {
+      var a = lonLatToScreen(lon, -90);
+      var b = lonLatToScreen(lon, 90);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    for (var lat = -60; lat <= 60; lat += 30) {
+      var c = lonLatToScreen(-180, lat);
+      var d = lonLatToScreen(180, lat);
+      ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
   function render() {
-    var canvas = $('map');
+    var canvas = $('overlay2d');
     var ctx = canvas.getContext('2d');
     var cs = App.canvasSize;
     ctx.setTransform(cs.dpr, 0, 0, cs.dpr, 0, 0);
     ctx.clearRect(0, 0, cs.w, cs.h);
-    // backdrop
-    var grad = ctx.createRadialGradient(cs.w * 0.5, cs.h * 0.42, 60, cs.w * 0.5, cs.h * 0.42, Math.max(cs.w, cs.h) * 0.72);
-    grad.addColorStop(0, '#182b3f');
-    grad.addColorStop(0.58, '#101d2b');
-    grad.addColorStop(1, '#0a121c');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, cs.w, cs.h);
+    var panel = $('mapPanel');
+    var webglMode = !!(App.layer === 'webgl' && App.glCtrl && window.WebGLTerrain && WebGLTerrain.isSupported());
+    if (App.layer === 'webgl' && !webglMode) {
+      App.layer = 'terrain';
+      panel.classList.remove('webgl-active');
+      syncLayerButtons();
+      updateWebglLoop();
+      showToast('WebGL2 不可用，已自动回退到烘焙瓦片 [地形]', true);
+    }
+    panel.classList.toggle('webgl-active', webglMode);
+    if (!webglMode) {
+      // backdrop for Canvas2D layers
+      var grad = ctx.createRadialGradient(cs.w * 0.5, cs.h * 0.42, 60, cs.w * 0.5, cs.h * 0.42, Math.max(cs.w, cs.h) * 0.72);
+      grad.addColorStop(0, '#182b3f');
+      grad.addColorStop(0.58, '#101d2b');
+      grad.addColorStop(1, '#0a121c');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, cs.w, cs.h);
+    }
     if (!App.state) return;
     var st = App.state;
     var s = App.view.scale;
@@ -397,26 +437,33 @@
     var layer = App.layer;
     if (layer === 'climate' && !st.has_climate) layer = 'terrain';
     if (layer === 'terray' && !st.has_terray_ortho) layer = 'terrain';
-    var z = Math.max(0, Math.min(st.max_zoom, Math.round(Math.log2(Math.max(1, s / 256)))));
-    var tileDisp = s / Math.pow(2, z);
-    var nx = Math.pow(2, z);
-    var hz = Math.max(1, Math.round(256 * Math.pow(2, z) * aspect));
-    var ny = Math.ceil(hz / 256);
-    var tx0 = Math.floor((0 - App.view.offX) / tileDisp) - 1;
-    var tx1 = Math.ceil((cs.w - App.view.offX) / tileDisp) + 1;
-    var ty0 = Math.floor((0 - App.view.offY) / tileDisp) - 1;
-    var ty1 = Math.ceil((cs.h - App.view.offY) / tileDisp) + 1;
-    tx0 = Math.max(0, tx0); tx1 = Math.min(nx - 1, tx1);
-    ty0 = Math.max(0, ty0); ty1 = Math.min(ny - 1, ty1);
-    for (var ty = ty0; ty <= ty1; ty++) {
-      for (var tx = tx0; tx <= tx1; tx++) {
-        var url = tileUrl(layer, z, tx, ty);
-        var img = getTileImage(url);
-        var rec = App.tileImgs.get(url);
-        if (rec && rec.loaded) {
-          var dx = App.view.offX + tx * tileDisp;
-          var dy = App.view.offY + ty * tileDisp;
-          ctx.drawImage(img, dx, dy, tileDisp + 0.6, tileDisp + 0.6);
+    if (webglMode) {
+      App.glCtrl.loadState(st);
+      if (!App.webglRaf) {
+        App.glCtrl.draw({ scale: s, offX: App.view.offX, offY: App.view.offY, worldAspect: aspect }, App.webglParams);
+      }
+    } else {
+      var z = Math.max(0, Math.min(st.max_zoom, Math.round(Math.log2(Math.max(1, s / 256)))));
+      var tileDisp = s / Math.pow(2, z);
+      var nx = Math.pow(2, z);
+      var hz = Math.max(1, Math.round(256 * Math.pow(2, z) * aspect));
+      var ny = Math.ceil(hz / 256);
+      var tx0 = Math.floor((0 - App.view.offX) / tileDisp) - 1;
+      var tx1 = Math.ceil((cs.w - App.view.offX) / tileDisp) + 1;
+      var ty0 = Math.floor((0 - App.view.offY) / tileDisp) - 1;
+      var ty1 = Math.ceil((cs.h - App.view.offY) / tileDisp) + 1;
+      tx0 = Math.max(0, tx0); tx1 = Math.min(nx - 1, tx1);
+      ty0 = Math.max(0, ty0); ty1 = Math.min(ny - 1, ty1);
+      for (var ty = ty0; ty <= ty1; ty++) {
+        for (var tx = tx0; tx <= tx1; tx++) {
+          var url = tileUrl(layer, z, tx, ty);
+          var img = getTileImage(url);
+          var rec = App.tileImgs.get(url);
+          if (rec && rec.loaded) {
+            var dx = App.view.offX + tx * tileDisp;
+            var dy = App.view.offY + ty * tileDisp;
+            ctx.drawImage(img, dx, dy, tileDisp + 0.6, tileDisp + 0.6);
+          }
         }
       }
     }
@@ -426,6 +473,7 @@
     ctx.lineWidth = 1;
     ctx.strokeRect(App.view.offX, App.view.offY, s, worldH);
     ctx.restore();
+    if (webglMode) drawGraticule(ctx);
     if (App.showOcean) drawStreamlines(ctx);
     if (App.showRivers) drawRivers(ctx);
     drawRiverNodes(ctx);
@@ -495,7 +543,26 @@
     var collapsed = App.legendCollapsed;
     var title = '';
     var body = '';
-    if (App.layer === 'climate' && st.has_climate) {
+    if (App.layer === 'webgl') {
+      box.classList.add('lgClimate');
+      title = '实时卫星 (WebGL2) · Hex-Tiling + Height-Blend';
+      var wi = (App.glCtrl && App.glCtrl.getInfo) ? App.glCtrl.getInfo() : null;
+      body += '<div class="lgDesc">WebGL2 实时着色：Hex-Tiling 六边形网格 3 次随机旋转/偏移采样并保对比度/亮度融合；材质按微高度竞争性陡峭混合（窄 contrast 窗口）。底层 RG8 16 位高程 + Canvas2D 顶层矢量河网/洋流/经纬网共用同一相机变换。</div>';
+      body += '<div class="lgRow"><span class="sw" style="background:#132d4a"></span><span class="lgName">洋底 / 大陆架（ocean_bed）</span></div>';
+      body += '<div class="lgRow"><span class="sw" style="background:#7fb069"></span><span class="lgName">温带冲积平原 / 草地（plains_fertile）</span></div>';
+      body += '<div class="lgRow"><span class="sw" style="background:#2f6f48"></span><span class="lgName">森林微冠层（forest_canopy）</span></div>';
+      body += '<div class="lgRow"><span class="sw" style="background:#c79a5b"></span><span class="lgName">干旱草原 / 砂砾（steppe_arid）</span></div>';
+      body += '<div class="lgRow"><span class="sw" style="background:#6d7478"></span><span class="lgName">高山花岗岩（rock_alpine）</span></div>';
+      body += '<div class="lgRow"><span class="sw" style="background:#f4f8fb"></span><span class="lgName">积雪 / 风雪纹（snow_ice）</span></div>';
+      body += '<div class="lgDesc">太阳方位角 ' + Math.round(App.webglParams.sunAzimuth) + '° · 高度角 ' +
+        Math.round(App.webglParams.sunElev) + '° · 起伏 ' + Number(App.webglParams.relief).toFixed(2) +
+        '× · 平铺密度 ' + Number(App.webglParams.tileDensity).toFixed(2) + '×</div>';
+      if (wi && wi.ready) {
+        body += '<div class="lgDesc" style="color:#9bdcf7">' +
+          (wi.climate_fallback ? '当前工程未重算气候：湿润/温度权重由纬度、高程、河谷回退生成；重算后自动切换真实气候带与雨影。'
+            : '权重来自工程气候场：湿润度 / 归一化温度 / 宏观坡度 / 林草权重，实时跟随气候带与雨影变化。') + '</div>';
+      }
+    } else if (App.layer === 'climate' && st.has_climate) {
       box.classList.add('lgClimate');
       title = 'Peel 30 类中文动态图例';
       var lg = st.legend || [];
@@ -813,6 +880,16 @@
     renderRiverList();
     renderWidthPreview();
     renderGallery();
+    if (App.layer === 'webgl') {
+      if (!App.glCtrl || !window.WebGLTerrain || !WebGLTerrain.isSupported()) {
+        App.layer = 'terrain';
+        syncLayerButtons();
+        updateWebglLoop();
+      } else {
+        App.glCtrl.loadState(st);
+      }
+    }
+    updateWebglStatus();
     if (opts.fit) fitView(); else requestRender();
   }
 
@@ -956,6 +1033,123 @@
     hideHover();
     updateModeUI();
   }
+  function ensureWebglController() {
+    if (App.glCtrl) return true;
+    if (!window.WebGLTerrain || !WebGLTerrain.isSupported()) return false;
+    var ctrl = WebGLTerrain.create($('glTerrain'));
+    if (!ctrl || ctrl.error || typeof ctrl.draw !== 'function') {
+      if (ctrl && ctrl.error) showToast('WebGL2 着色器初始化失败：' + ctrl.error, true);
+      return false;
+    }
+    ctrl.onUpdate = function () { updateWebglStatus(); requestRender(); };
+    ctrl.onError = function (err) {
+      showToast('实时卫星贴图加载失败：' + ((err && err.message) || err), true);
+      updateWebglStatus();
+    };
+    App.glCtrl = ctrl;
+    var cs = App.canvasSize;
+    ctrl.setSize(cs.w, cs.h, cs.dpr);
+    return true;
+  }
+  function syncWebglControls() {
+    var p = App.webglParams;
+    if ($('sunAzimuth')) {
+      $('sunAzimuth').value = String(p.sunAzimuth);
+      $('sunAzimuthVal').textContent = Math.round(p.sunAzimuth) + '°';
+    }
+    if ($('sunElev')) {
+      $('sunElev').value = String(p.sunElev);
+      $('sunElevVal').textContent = Math.round(p.sunElev) + '°';
+    }
+    if ($('reliefScale')) {
+      $('reliefScale').value = String(p.relief);
+      $('reliefScaleVal').textContent = Number(p.relief).toFixed(2) + '×';
+    }
+    if ($('tileDensity')) {
+      $('tileDensity').value = String(p.tileDensity);
+      $('tileDensityVal').textContent = Number(p.tileDensity).toFixed(2) + '×';
+    }
+  }
+  function setWebglParams(patch) {
+    if (!patch) return Object.assign({}, App.webglParams);
+    var p = App.webglParams;
+    if (patch.sunAzimuth !== undefined) p.sunAzimuth = Math.max(0, Math.min(360, Number(patch.sunAzimuth)));
+    if (patch.sunElev !== undefined) p.sunElev = Math.max(8, Math.min(75, Number(patch.sunElev)));
+    if (patch.relief !== undefined) p.relief = Math.max(0.5, Math.min(4.0, Number(patch.relief)));
+    if (patch.reliefScale !== undefined) p.relief = Math.max(0.5, Math.min(4.0, Number(patch.reliefScale)));
+    if (patch.tileDensity !== undefined) p.tileDensity = Math.max(0.5, Math.min(4.0, Number(patch.tileDensity)));
+    syncWebglControls();
+    if (App.layer === 'webgl') renderLegend();
+    updateWebglStatus();
+    requestRender();
+    return Object.assign({}, p);
+  }
+  function updateWebglStatus() {
+    var el = $('webglStatus');
+    var meta = $('webglMeta');
+    if (!el) return;
+    if (!window.WebGLTerrain || !WebGLTerrain.isSupported()) {
+      el.textContent = '当前浏览器不支持 WebGL2：点击 [实时卫星 (WebGL2)] 将提示并自动回退烘焙瓦片。';
+      el.classList.add('warn');
+      return;
+    }
+    var c = App.glCtrl;
+    if (!c) {
+      el.textContent = '未启用：点击 [实时卫星 (WebGL2)] 进入 Hex-Tiling + Height-Blend 实时着色。';
+      el.classList.remove('warn', 'good');
+      return;
+    }
+    var info = c.getInfo();
+    if (info.error) {
+      el.textContent = '错误：' + info.error;
+      el.classList.add('warn');
+      el.classList.remove('good');
+    } else if (info.loading) {
+      el.textContent = '正在加载 16 位 RG8 高程 / 气候权重 / 6 组无缝微材质…';
+      el.classList.remove('warn', 'good');
+    } else if (info.ready) {
+      el.textContent = '实时 ' + info.fps.toFixed(1) + ' FPS · ' + String(info.renderer || '').slice(0, 64) +
+        (info.climate_fallback ? ' · 气候回退权重' : ' · 真实气候权重');
+      el.classList.remove('warn');
+      el.classList.add('good');
+      if (meta) {
+        meta.textContent = 'RG8 16 位 · 步长 ' + Number(info.height_step_m).toFixed(3) +
+          ' m · 最大往返误差 ' + Number(info.max_roundtrip_error_m).toFixed(3) +
+          ' m · 贴图 ' + info.texture_width + '×' + info.texture_height +
+          ' · ' + info.materials + ' 组微材质';
+      }
+    } else {
+      el.textContent = App.layer === 'webgl' ? '准备中…' : '待机（点击 [实时卫星 (WebGL2)] 启用）';
+      el.classList.remove('warn', 'good');
+    }
+  }
+  function webglFrame() {
+    if (App.layer !== 'webgl' || !App.glCtrl || !App.state) {
+      App.webglRaf = 0;
+      return;
+    }
+    var st = App.state;
+    App.glCtrl.draw({
+      scale: App.view.scale,
+      offX: App.view.offX,
+      offY: App.view.offY,
+      worldAspect: st.height / st.width
+    }, App.webglParams);
+    var now = Date.now();
+    if (now - App.webglStatusAt > 400) {
+      App.webglStatusAt = now;
+      updateWebglStatus();
+    }
+    App.webglRaf = requestAnimationFrame(webglFrame);
+  }
+  function updateWebglLoop() {
+    if (App.layer === 'webgl' && App.glCtrl && !App.webglRaf) {
+      App.webglRaf = requestAnimationFrame(webglFrame);
+    } else if (App.layer !== 'webgl' && App.webglRaf) {
+      cancelAnimationFrame(App.webglRaf);
+      App.webglRaf = 0;
+    }
+  }
   function setLayer(layer) {
     if (!App.state) return;
     if (layer === 'climate' && !App.state.has_climate) {
@@ -966,9 +1160,35 @@
       showToast('尚未回烘 Terray 正射：请打开 [🖼 图册与海报] 导入正射 PNG', true);
       return;
     }
+    if (layer === 'webgl') {
+      if (!window.WebGLTerrain || !WebGLTerrain.isSupported()) {
+        showToast('当前浏览器不支持 WebGL2，已自动回退烘焙瓦片 [地形]', true);
+        if (App.layer === 'webgl') {
+          App.layer = 'terrain';
+          syncLayerButtons();
+          updateWebglLoop();
+          requestRender();
+        }
+        return;
+      }
+      if (!ensureWebglController()) {
+        showToast('WebGL2 渲染器初始化失败，已自动回退烘焙瓦片 [地形]', true);
+        if (App.layer === 'webgl') {
+          App.layer = 'terrain';
+          syncLayerButtons();
+          updateWebglLoop();
+          requestRender();
+        }
+        return;
+      }
+      App.glCtrl.loadState(App.state);
+    }
     App.layer = layer;
     App.legendCollapsed = false;
     syncLayerButtons();
+    syncWebglControls();
+    updateWebglStatus();
+    updateWebglLoop();
     requestRender();
   }
   function setRiverAction(act) {
@@ -1387,7 +1607,7 @@
     var factor = Math.exp(-e.deltaY * 0.0012);
     var oldScale = App.view.scale;
     var fit = getFitScale();
-    var newScale = Math.max(fit * 0.55, Math.min(fit * 16, oldScale * factor));
+    var newScale = Math.max(fit * 0.8, Math.min(fit * 40, oldScale * factor));
     var u = (p.x - App.view.offX) / oldScale;
     var worldH = oldScale * worldAspect();
     var v = (p.y - App.view.offY) / worldH;
@@ -1620,7 +1840,7 @@
       if (App.mode === 'browse' && insideWorld(p.x, p.y)) {
         // zoom in around click
         var fit = getFitScale();
-        var ns = Math.min(fit * 16, App.view.scale * 1.7);
+        var ns = Math.min(fit * 40, App.view.scale * 1.7);
         var aspect = worldAspect();
         var u = (p.x - App.view.offX) / App.view.scale;
         var v = (p.y - App.view.offY) / (App.view.scale * aspect);
@@ -1663,7 +1883,7 @@
     $('zoomIn').addEventListener('click', function () {
       if (!App.state) return;
       var fit = getFitScale();
-      var ns = Math.min(fit * 16, App.view.scale * 1.3);
+      var ns = Math.min(fit * 40, App.view.scale * 1.3);
       var cx = App.canvasSize.w / 2, cy = App.canvasSize.h / 2;
       var u = (cx - App.view.offX) / App.view.scale;
       var v = (cy - App.view.offY) / (App.view.scale * worldAspect());
@@ -1675,7 +1895,7 @@
     $('zoomOut').addEventListener('click', function () {
       if (!App.state) return;
       var fit = getFitScale();
-      var ns = Math.max(fit * 0.55, App.view.scale / 1.3);
+      var ns = Math.max(fit * 0.8, App.view.scale / 1.3);
       var cx = App.canvasSize.w / 2, cy = App.canvasSize.h / 2;
       var u = (cx - App.view.offX) / App.view.scale;
       var v = (cy - App.view.offY) / (App.view.scale * worldAspect());
@@ -1685,6 +1905,30 @@
       requestRender();
     });
     $('zoomFit').addEventListener('click', fitView);
+
+    // WebGL2 realtime lighting sliders
+    var wgSliders = [
+      ['sunAzimuth', 'sunAzimuth', 0, 360],
+      ['sunElev', 'sunElev', 8, 75],
+      ['reliefScale', 'relief', 0.5, 4.0],
+      ['tileDensity', 'tileDensity', 0.5, 4.0]
+    ];
+    wgSliders.forEach(function (spec) {
+      var el = $(spec[0]);
+      if (!el) return;
+      var handler = function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v)) return;
+        v = Math.max(spec[2], Math.min(spec[3], v));
+        App.webglParams[spec[1]] = v;
+        syncWebglControls();
+        if (App.layer === 'webgl') renderLegend();
+        updateWebglStatus();
+        requestRender();
+      };
+      el.addEventListener('input', handler);
+      el.addEventListener('change', handler);
+    });
 
     // terrain controls
     document.querySelectorAll('#brushButtons button').forEach(function (b) {
@@ -1872,6 +2116,8 @@
     setBrush('raise');
     setTier(1);
     renderWidthPreview();
+    syncWebglControls();
+    updateWebglStatus();
     try {
       await loadProjects();
     } catch (e) {
@@ -1890,6 +2136,37 @@
       setTier: setTier,
       fitView: fitView,
       refreshState: refreshState,
+      getWebgl: function () { return App.glCtrl ? App.glCtrl.getInfo() : null; },
+      getWebglParams: function () { return Object.assign({}, App.webglParams); },
+      setWebglParams: setWebglParams,
+      setSun: function (az, el) { return setWebglParams({ sunAzimuth: az, sunElev: el }); },
+      getWebglController: function () { return App.glCtrl; },
+      getOverlayCanvas: function () { return $('overlay2d'); },
+      getGlCanvas: function () { return $('glTerrain'); },
+      webglUvOfScreen: function (x, y) {
+        if (!App.state || !window.WebGLTerrain) return null;
+        return WebGLTerrain.screenToUv({ scale: App.view.scale, offX: App.view.offX, offY: App.view.offY, worldAspect: worldAspect() }, x, y);
+      },
+      zoomTo: function (mult, lon, lat) {
+        if (!App.state) return null;
+        var fit = getFitScale();
+        var s = Math.max(fit * 0.8, Math.min(fit * 40, fit * Number(mult || 1)));
+        var cw = App.canvasSize.w, ch = App.canvasSize.h;
+        var aspect = worldAspect();
+        if (typeof lon === 'number' && typeof lat === 'number') {
+          App.view.offX = cw / 2 - ((lon + 180) / 360) * s;
+          App.view.offY = ch / 2 - ((90 - lat) / 180) * s * aspect;
+        } else {
+          var cu = (cw / 2 - App.view.offX) / App.view.scale;
+          var cv = (ch / 2 - App.view.offY) / (App.view.scale * aspect);
+          App.view.offX = cw / 2 - cu * s;
+          App.view.offY = ch / 2 - cv * s * aspect;
+        }
+        App.view.scale = s;
+        App.view.fitted = false;
+        requestRender();
+        return { scale: s, mult: s / fit, offX: App.view.offX, offY: App.view.offY };
+      },
       getRivers: function () { return App.rivers; },
       openGallery: function () { renderGallery(); openModal('modalGallery'); },
       closeModals: function () { document.querySelectorAll('.modal-overlay.open').forEach(function (m) { m.classList.remove('open'); }); },

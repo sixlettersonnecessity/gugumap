@@ -26,6 +26,7 @@ from core import project as P
 from core import render as R
 from core import runtime as RT
 from core import terrain as T
+from core import webgl_textures as WT
 from core.constants import (DEFAULT_PLANET_PARAMS, PEEL_CLASSES, PROJECTS_DIR,
                             SCHEMA_PROJECT, WEB_DIR)
 from core.io_utils import (atomic_write_bytes, atomic_write_json, ensure_dir,
@@ -462,6 +463,57 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             proj = self._project_from_q()
             self._send_json(build_state(proj))
+            return
+        if path == "/api/webgl/manifest":
+            proj = self._project_from_q()
+            with PROJECT_LOCK:
+                meta = WT.build_project_textures(proj)
+            mat_doc = WT.load_materials_manifest() or {}
+            materials = []
+            for m in mat_doc.get("materials", []):
+                alb = m.get("albedo")
+                mic = m.get("micro_height")
+                if not alb or not mic:
+                    continue
+                materials.append({
+                    "id": m.get("id"),
+                    "name": m.get("name", m.get("id")),
+                    "albedo": "/static/assets/materials/" + alb,
+                    "micro_height": "/static/assets/materials/" + mic,
+                    "size": int(m.get("size", 512)),
+                    "source": m.get("source", ""),
+                    "mean_rgb": m.get("mean_rgb", [128, 128, 128]),
+                })
+            try:
+                ver = int((proj.path / "cache" / "webgl" / "meta.json").stat().st_mtime_ns)
+            except OSError:
+                ver = int(time.time() * 1000)
+            qs = "project=" + quote(proj.name) + "&v=" + str(ver)
+            self._send_json({
+                "schema": meta.get("schema"),
+                "width": meta.get("width"), "height": meta.get("height"),
+                "tex_width": meta.get("tex_width"), "tex_height": meta.get("tex_height"),
+                "height_min_m": meta.get("height_min_m"),
+                "height_max_m": meta.get("height_max_m"),
+                "height_step_m": meta.get("height_step_m"),
+                "max_roundtrip_error_m": meta.get("max_roundtrip_error_m"),
+                "sea_level_m": meta.get("sea_level_m"),
+                "has_climate": meta.get("has_climate"),
+                "climate_fallback": meta.get("climate_fallback"),
+                "height_url": "/api/webgl/height?" + qs,
+                "weights_url": "/api/webgl/weights?" + qs,
+                "materials": materials,
+                "materials_attribution": mat_doc.get("attribution", ""),
+                "materials_license": mat_doc.get("license", ""),
+                "materials_ok": bool(materials),
+            })
+            return
+        if path == "/api/webgl/height" or path == "/api/webgl/weights":
+            proj = self._project_from_q()
+            with PROJECT_LOCK:
+                meta = WT.build_project_textures(proj)
+            target = meta["height_path"] if path.endswith("/height") else meta["weights_path"]
+            self._send_file(target, "image/png")
             return
         if path == "/api/rivers":
             proj = self._project_from_q()

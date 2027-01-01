@@ -78,6 +78,10 @@ select{background:#111b27}
 .layer-buttons{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px}
 .layer-buttons button{font-size:11.5px;padding:5px 6px;text-align:center}
 .layer-buttons button.active{background:rgba(217,180,108,.17);border-color:rgba(217,180,108,.55);color:var(--gold2)}
+.layer-buttons button[data-layer="webgl"]{grid-column:1/-1}
+.webgl-card{border-color:rgba(127,227,255,.22);background:linear-gradient(180deg,rgba(21,45,58,.55),rgba(19,28,39,.94))}
+.webgl-card .hint.warn{color:#f1c2c2}
+.webgl-card .hint.good{color:#b7e5cb}
 .check-row{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#c3cfdb;margin:5px 0;cursor:pointer;white-space:normal;line-height:1.35}
 .btn-row{display:flex;gap:6px;margin-top:7px}
 .btn-row button{flex:1;font-size:11px;padding:5px 6px}
@@ -106,7 +110,10 @@ select{background:#111b27}
 .pro-card{border-color:rgba(140,150,255,.22);background:linear-gradient(180deg,rgba(40,45,78,.32),rgba(20,28,39,.9))}
 /* map */
 #mapPanel{position:relative;min-width:0;min-height:0;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);background:radial-gradient(900px 620px at 50% 42%,#182b3e 0%,#101c29 55%,#0a121c 100%);box-shadow:inset 0 0 80px rgba(0,0,0,.38),0 12px 34px rgba(0,0,0,.25)}
-#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#glTerrain,#overlay2d{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#glTerrain{display:none}
+#mapPanel.webgl-active #glTerrain{display:block}
 #map.cursor-grab{cursor:grab}
 #map.cursor-grabbing{cursor:grabbing}
 #map.cursor-crosshair{cursor:crosshair}
