@@ -1,0 +1,44 @@
+# Python / virtual environments
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime large artifacts / generated projects / screenshots with local paths
+projects/
+screenshots/
+*.bin
+*.npy
+*.npz
+*.tif
+*.tif*
+*.tiff
+*.tfw
+*.geotiff
+
+# Databases / logs / temp files
+*.sqlite
+*.sqlite*
+*.db
+*.log
+*.tmp*
+*.bak
+
+# Secrets / local environment overrides
+.env
+.env*
+*.pem
+*.key
+*.p12
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp

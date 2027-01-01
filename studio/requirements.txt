@@ -1,0 +1,11 @@
+# GEO ATLAS STUDIO runtime dependencies
+numpy>=1.26
+Pillow>=10.0
+
+# Test dependencies
+pytest>=7.4
+
+# Optional: real-browser E2E test / screenshot generation need Playwright
+# installed in the same Python interpreter that runs pytest (sys.executable).
+# The browser driver can reuse a locally installed Edge/Chromium.
+# playwright>=1.40

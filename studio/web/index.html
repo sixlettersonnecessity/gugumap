@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GEO ATLAS STUDIO · 通用地理 · 气候 · 水文 16K 编辑器</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand">
+      <div class="brand-mark">◈</div>
+      <div>
+        <h1>GEO ATLAS STUDIO</h1>
+        <div class="brand-sub">通用地理 · 气候 · 水文 16K 编辑器</div>
+      </div>
+    </div>
+    <div class="top-proj">
+      <label for="projectSelect">工程</label>
+      <select id="projectSelect"></select>
+      <span class="pillStat" id="projMeta">—</span>
+    </div>
+    <div class="top-actions">
+      <button id="btnNew">＋ 新建工程</button>
+      <button id="btnImportDem">⬆ 导入外部 DEM</button>
+      <button id="btnImportAzgaar">⬆ 导入 Azgaar/GeoJSON</button>
+      <button id="btnSave">💾 保存</button>
+      <button id="btnExportProj">⬇ 导出工程</button>
+    </div>
+    <div class="top-right">
+      <button id="btnGallery" class="ghost-gold">🖼 图册与海报</button>
+      <button id="btnRecompute" class="primary">⚡ 重算物理气候与洋流</button>
+      <label class="switch" title="默认关闭；仅在加载世界观/剧情扩展包时启用">
+        <input type="checkbox" id="grossToggle">
+        <span class="switch-track"></span>
+        <span class="switch-label">世界观扩展包</span>
+      </label>
+    </div>
+  </header>
+
+  <main id="workspace">
+    <aside id="leftBar">
+      <div class="panel-title">工具模式 <span class="hint">严格三选一互斥</span></div>
+      <div class="mode-buttons">
+        <button data-mode="browse" id="modeBrowse" class="mode-btn active">
+          <span class="ico">✋</span><div><b>浏览查看</b><small>左键只平移与查询，零雕刻零改河</small></div>
+        </button>
+        <button data-mode="terrain" id="modeTerrain" class="mode-btn">
+          <span class="ico">⛰</span><div><b>地形雕刻</b><small>仅此模式允许左键刷地形</small></div>
+        </button>
+        <button data-mode="river" id="modeRiver" class="mode-btn">
+          <span class="ico">〰</span><div><b>河道编辑</b><small>点击空白绝不触发地形雕刻</small></div>
+        </button>
+      </div>
+
+      <div id="panelBrowse" class="mode-panel">
+        <div class="card">
+          <h3>图层与显示</h3>
+          <div class="layer-buttons" id="layerButtons">
+            <button data-layer="terrain" class="active">地形</button>
+            <button data-layer="climate">柯本气候</button>
+            <button data-layer="clay">白模</button>
+            <button data-layer="terray" id="layerTerray">Terray 正射</button>
+          </div>
+          <label class="check-row"><input type="checkbox" id="showOcean"><span>显示洋流流线（零上陆 RK2）</span></label>
+          <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
+          <div class="hint" id="layerHint">左键拖拽平移，滚轮缩放；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
+        </div>
+        <div class="card">
+          <h3>当前工程</h3>
+          <div id="projectInfo" class="kv"></div>
+        </div>
+        <div class="card pro-card" id="tdCard">
+          <h3>Terrain Diffusion 90m / 30m <span class="badge b-pro">Pro</span></h3>
+          <div id="tdStatus" class="hint">检测本地 GPU 中…</div>
+          <button id="btnDiffusion" class="w-full">🧠 启动地形精炼插件</button>
+        </div>
+      </div>
+
+      <div id="panelTerrain" class="mode-panel hidden">
+        <div class="card">
+          <h3>地形笔刷 <span class="hint">仅地形雕刻模式生效</span></h3>
+          <div class="brush-grid" id="brushButtons">
+            <button data-brush="raise" class="active">⛰ 抬山</button>
+            <button data-brush="flatten">▭ 压平</button>
+            <button data-brush="ocean">🌊 挖深海湾</button>
+            <button data-brush="smooth">〜 平滑</button>
+            <button data-brush="erase">🧽 橡皮擦</button>
+          </div>
+          <div class="field-row">
+            <label>笔刷半径 <b id="brushSizeVal">36 px</b></label>
+            <input type="range" id="brushSize" min="6" max="140" value="36">
+          </div>
+          <div class="field-row">
+            <label>笔刷强度 <b id="brushStrVal">0.55</b></label>
+            <input type="range" id="brushStrength" min="5" max="100" value="55">
+          </div>
+          <label class="check-row"><input type="checkbox" id="coastProtect" checked><span>海岸保护（保护岸线不被误改）</span></label>
+          <div class="btn-row">
+            <button id="btnUndo" title="Ctrl+Z">↶ 撤销</button>
+            <button id="btnOrogeny">🏔 河流反推分水岭造山带</button>
+          </div>
+          <div class="hint" id="sculptStat">雕刻笔数：0</div>
+        </div>
+        <div class="card">
+          <h3>地形状态</h3>
+          <div class="kv" id="terrainInfo"></div>
+        </div>
+      </div>
+
+      <div id="panelRiver" class="mode-panel hidden">
+        <div class="card river-card">
+          <h3>河道编辑 <span class="hint">绝不影响地形</span></h3>
+          <div class="river-actions" id="riverActions">
+            <button data-act="free" class="active">✎ 连续自由画河</button>
+            <button data-act="redraw">↻ 选中一笔重画</button>
+            <button data-act="eraser">🧹 橡皮扫除</button>
+            <button data-act="nodes">◎ 微调节点</button>
+          </div>
+          <label class="check-row"><input type="checkbox" id="showNodes"><span>显示节点（默认隐藏）</span></label>
+          <div class="field-row">
+            <label>河道级别</label>
+            <div class="tier-grid" id="tierButtons">
+              <button data-tier="1" class="active">1·大江主干</button>
+              <button data-tier="2">2·一级支流</button>
+              <button data-tier="3">3·细溪</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <label>宽度倍率 <b id="riverWidthVal">1.00×</b></label>
+            <input type="range" id="riverWidth" min="50" max="300" value="100" step="5">
+            <div class="width-preview" id="widthPreview"></div>
+          </div>
+          <div class="field-row hidden" id="eraserRow">
+            <label>橡皮半径 <b id="eraserSizeVal">14 px</b></label>
+            <input type="range" id="eraserSize" min="5" max="48" value="14">
+          </div>
+          <div class="btn-row">
+            <button id="btnRiverSave">💾 保存河道</button>
+            <button id="btnRiverReload">↻ 重新加载</button>
+          </div>
+          <div class="btn-row">
+            <button id="btnClearAuto" class="danger">清空自动 D8 河</button>
+            <button id="btnDeleteRiver" class="danger">删除选中河</button>
+          </div>
+          <div class="hint" id="riverHint">自由画河：按住左键一笔拖完自动抽稀 + Chaikin 平滑。重画会保留 river_id / 名称 / 级别，并替换为新几何与当前 width_scale。</div>
+        </div>
+        <div class="card">
+          <h3>河网列表 <span class="badge" id="riverCountBadge">0</span></h3>
+          <div id="riverList" class="river-list"></div>
+        </div>
+      </div>
+    </aside>
+
+    <section id="mapPanel">
+      <canvas id="map"></canvas>
+      <div id="modePill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
+      <div id="plotLabel"></div>
+      <div id="hoverTip"></div>
+      <div id="legend"></div>
+      <div id="layerPill">
+        <span class="pill-label">图层</span>
+        <button data-layer="terrain" class="active">地形</button>
+        <button data-layer="climate">柯本气候</button>
+        <button data-layer="clay">白模</button>
+        <button data-layer="terray">Terray</button>
+        <span class="sep"></span>
+        <label class="inline-check"><input type="checkbox" id="showOceanPill"><span>洋流</span></label>
+      </div>
+      <div id="zoomControls">
+        <button id="zoomIn" title="放大">＋</button>
+        <button id="zoomOut" title="缩小">－</button>
+        <button id="zoomFit" class="wide" title="适应窗口">适应</button>
+      </div>
+      <div id="progressOverlay" class="hidden">
+        <div class="progress-card">
+          <div class="spinner"></div>
+          <div class="progress-main">
+            <b id="progressStage">准备中…</b>
+            <div class="progress-bar"><i id="progressBar"></i></div>
+            <small id="progressLog"></small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside id="rightBar">
+      <div class="card probe-card">
+        <h3>当前探查 <span class="hint" id="probeCoords">—</span></h3>
+        <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
+      </div>
+
+      <div class="card">
+        <h3>人工气候覆写 <span class="hint">climate_overrides.json</span></h3>
+        <div class="hint">仅须知侧读写；uuz 重算只更新 climate_output/，覆写会自动叠加且永不丢失。</div>
+        <div class="override-form">
+          <div class="mini-grid">
+            <div class="field"><label>经度</label><input id="ovLon" type="number" step="0.5" value="10"></div>
+            <div class="field"><label>纬度</label><input id="ovLat" type="number" step="0.5" value="20"></div>
+            <div class="field"><label>半径°</label><input id="ovRadius" type="number" step="0.5" value="8"></div>
+            <div class="field"><label>Δ气温°C</label><input id="ovTemp" type="number" step="0.5" value="4"></div>
+            <div class="field"><label>降水×</label><input id="ovPscale" type="number" step="0.1" value="1.4"></div>
+            <div class="field"><label>土壤Δ</label><input id="ovSoil" type="number" step="0.05" value="0.1"></div>
+          </div>
+          <div class="field"><label>强制气候类（可选）</label><select id="ovClass"><option value="">不强制（按温降重算）</option></select></div>
+          <div class="field"><label>设定标签 / 说明</label><input id="ovLabel" type="text" placeholder="例：龙脊暖谷 / 超自然生态区"></div>
+          <button id="btnAddOverride" class="primary w-full">＋ 添加覆写并叠加</button>
+        </div>
+        <div id="overrideList" class="override-list"></div>
+      </div>
+
+      <div class="card engine-card">
+        <h3>物理引擎状态 <span class="badge" id="engineBadge">Mock</span></h3>
+        <div id="engineInfo" class="kv"></div>
+        <div id="engineDiag" class="diag"></div>
+      </div>
+
+      <div class="card">
+        <h3>行星参数面板 <span class="hint">写入 project.json</span></h3>
+        <div class="param-grid" id="planetParams">
+          <div class="field"><label>半径 km</label><input data-pp="radius_km" type="number" step="10"></div>
+          <div class="field"><label>重力 g</label><input data-pp="gravity_g" type="number" step="0.05"></div>
+          <div class="field"><label>轴倾角°</label><input data-pp="axial_tilt_deg" type="number" step="0.5"></div>
+          <div class="field"><label>日照 scale</label><input data-pp="insolation_scale" type="number" step="0.05"></div>
+          <div class="field"><label>自转 rate</label><input data-pp="rotation_rate" type="number" step="0.05"></div>
+          <div class="field"><label>表压 atm</label><input data-pp="surface_pressure_atm" type="number" step="0.05"></div>
+          <div class="field"><label>温室 scale</label><input data-pp="greenhouse_scale" type="number" step="0.05"></div>
+          <div class="field"><label>季风强度</label><input data-pp="monsoon_strength" type="number" step="0.1"></div>
+          <div class="field"><label>洋流强度</label><input data-pp="current_strength" type="number" step="0.1"></div>
+          <label class="check-row"><input data-pp="retrograde" type="checkbox"><span>逆行自转</span></label>
+          <label class="check-row"><input data-pp="tidal_locked" type="checkbox"><span>潮汐锁定</span></label>
+        </div>
+        <button id="btnSaveParams" class="w-full">保存行星参数</button>
+      </div>
+
+      <div class="card hidden" id="grossExtensionPanel">
+        <h3>世界观扩展包 <span class="badge b-warn">可选</span></h3>
+        <div class="hint" id="grossExtensionMsg"></div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- New project modal -->
+<div class="modal-overlay" id="modalNew">
+  <div class="modal">
+    <div class="modal-head"><div><h2>＋ 新建工程</h2><div class="hint">纯净通用开局 · 支持任意非 2:1 网格</div></div><button class="modal-close" data-close="modalNew">✕</button></div>
+    <div class="modal-body">
+      <div class="tab-row" id="newModeTabs">
+        <button data-newmode="procedural" class="tab-btn active">🏔 程序造陆</button>
+        <button data-newmode="blank" class="tab-btn">▢ 空白海洋工程</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>工程名称</label><input id="newName" type="text" value="new_world"></div>
+        <div class="field"><label>种子 seed</label><input id="newSeed" type="number" value="20270101"></div>
+        <div class="field"><label>高分辨率宽度</label><input id="newW" type="number" value="1024"></div>
+        <div class="field"><label>高分辨率高度</label><input id="newH" type="number" value="560"></div>
+        <div class="field"><label>引擎网格宽（可留空）</label><input id="newEW" type="number" placeholder="自动 ≤560 保比例"></div>
+        <div class="field"><label>引擎网格高（可留空）</label><input id="newEH" type="number" placeholder="自动"></div>
+        <div class="field"><label>海平面 m</label><input id="newSea" type="number" step="1" value="0"></div>
+        <label class="check-row"><input id="newAutoRivers" type="checkbox" checked><span>程序造陆后自动生成 D8 河网（可一键清空）</span></label>
+      </div>
+      <div class="modal-foot"><span class="hint" id="newHint">支持 16384×8192 / 16384×7168 / 560×245 等任意合理宽高比，不写死 2:1。</span><button id="btnCreateProject" class="primary">创建工程</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Import DEM modal -->
+<div class="modal-overlay" id="modalImportDem">
+  <div class="modal">
+    <div class="modal-head"><div><h2>⬆ 导入外部 DEM</h2><div class="hint">GeoTIFF / 16-bit 或 8-bit 灰度 PNG / Float32 小端 .bin</div></div><button class="modal-close" data-close="modalImportDem">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field span2"><label>选择 DEM 文件</label><input id="demFile" type="file" accept=".tif,.tiff,.png,.bin,.raw,.f32"></div>
+        <div class="field"><label>新工程名称</label><input id="demName" type="text" placeholder="留空则用文件名"></div>
+        <div class="field"><label>海平面 m</label><input id="demSea" type="number" value="0"></div>
+        <div class="field"><label>16/8-bit 映射最低高程 m</label><input id="demMin" type="number" value="-6000"></div>
+        <div class="field"><label>16/8-bit 映射最高高程 m</label><input id="demMax" type="number" value="8000"></div>
+        <div class="field"><label>.bin 宽（仅 .bin 必填）</label><input id="demW" type="number" placeholder="例如 1024"></div>
+        <div class="field"><label>.bin 高（仅 .bin 必填）</label><input id="demH" type="number" placeholder="例如 448"></div>
+        <label class="check-row span2"><input id="demMeters" type="checkbox"><span>原始数值已经是米（Float32 .bin / 浮点 GeoTIFF 默认自动按米读取）</span></label>
+      </div>
+      <div class="modal-foot"><span class="hint">GeoTIFF/PNG 的 0~65535 高程会按上表线性映射为米；导入后自动建立标准工程目录与 dem_highres.bin。</span><button id="btnSubmitDem" class="primary">导入并建工程</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Import Azgaar / GeoJSON modal -->
+<div class="modal-overlay" id="modalImportAzgaar">
+  <div class="modal">
+    <div class="modal-head"><div><h2>⬆ 导入 Azgaar Full JSON / GeoJSON</h2><div class="hint">支持 Azgaar pack.cells 高度与河网/湖泊；GeoJSON LineString 可导入当前工程河网</div></div><button class="modal-close" data-close="modalImportAzgaar">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field span2"><label>选择 JSON / GeoJSON 文件</label><input id="azFile" type="file" accept=".json,.geojson"></div>
+        <div class="field"><label>新工程名称（新工程时使用）</label><input id="azName" type="text" placeholder="留空用文件名"></div>
+        <div class="field"><label>目标输出宽度（新工程）</label><input id="azW" type="number" value="1024"></div>
+        <label class="check-row span2"><input id="azIntoCurrent" type="checkbox"><span>将 GeoJSON 河流/湖泊导入当前已选工程（不新建工程）</span></label>
+      </div>
+      <div class="modal-foot"><span class="hint">Azgaar 高度 h 以 sea_level_raw=20、120m/单位换算为米；GeoJSON 多边形含 elevation_m 时可生成 DEM。</span><button id="btnSubmitAzgaar" class="primary">导入</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Gallery modal -->
+<div class="modal-overlay" id="modalGallery">
+  <div class="modal modal-gallery">
+    <div class="modal-head">
+      <div><h2>🖼 图册与海报</h2><div class="hint">按最新地形与手绘河网一键重生成 · 1/7 月四联图 · 寒暖流季风航海图 · 罗宾逊海报 · Terray 对接</div></div>
+      <div class="modal-actions"><button id="btnRegenAll" class="primary">⟳ 全部重生成</button><button class="modal-close" data-close="modalGallery">✕</button></div>
+    </div>
+    <div class="modal-body gallery-body">
+      <div class="gallery-grid" id="galleryGrid"></div>
+      <div class="terray-panel">
+        <div class="terray-head"><b>Terray 光追对接</b><span class="hint">喂料 GeoTIFF 海洋 NoData 镂空 · 正射 PNG 回烘 16K 瓦片</span></div>
+        <div class="terray-row">
+          <button id="btnTerrayExport">⬇ 导出喂料 GeoTIFF（NoData 海洋镂空）</button>
+          <span class="hint" id="terrayExportInfo">—</span>
+        </div>
+        <div class="terray-row">
+          <input id="terrayPng" type="file" accept=".png">
+          <button id="btnTerrayIngest">⬆ 从 Terray 正射 PNG 回烘瓦片</button>
+          <span class="hint" id="terrayIngestInfo">尚未回烘</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

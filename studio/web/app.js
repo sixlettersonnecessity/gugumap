@@ -1,0 +1,1907 @@
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var enc = encodeURIComponent;
+
+  var TIER_COLORS = { 1: '#a8edff', 2: '#7fd6ff', 3: '#69bfe8' };
+  var TIER_NAMES = { 1: '大江主干', 2: '一级支流', 3: '细溪' };
+  var BRUSH_MODES = ['raise', 'flatten', 'ocean', 'smooth', 'erase'];
+
+  var App = {
+    state: null,
+    projects: [],
+    projectName: null,
+    mode: 'browse',
+    layer: 'terrain',
+    brush: 'raise',
+    brushRadius: 36,
+    brushStrength: 0.55,
+    riverAction: 'free',
+    tier: 1,
+    widthScale: 1.0,
+    eraserRadius: 14,
+    showOcean: false,
+    showRivers: true,
+    showNodes: false,
+    view: { scale: 1000, offX: 0, offY: 0, fitted: false },
+    canvasSize: { w: 900, h: 700, dpr: 1 },
+    rivers: { type: 'FeatureCollection', features: [] },
+    streamlines: { type: 'FeatureCollection', features: [] },
+    selectedRiverId: null,
+    hover: { active: false, lon: 0, lat: 0, data: null },
+    pointer: { x: 0, y: 0, inside: false },
+    drag: null,
+    terrainBusy: false,
+    terrainPending: null,
+    terrainLastDab: null,
+    tileImgs: new Map(),
+    renderQueued: false,
+    hoverTimer: null,
+    legendCollapsed: false,
+    toastTimer: null,
+    jobPoll: null,
+    galleryBusy: false,
+    newMode: 'procedural',
+    debug: {
+      terrainApplyCalls: 0,
+      riverAddCalls: 0,
+      riverRedrawCalls: 0,
+      riverEraseCalls: 0,
+      riverMoveNodeCalls: 0,
+      explainCalls: 0,
+      lastBlankRiverClickAt: 0,
+      lastMode: 'browse'
+    }
+  };
+
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function fmt(v, d) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return Number(v).toFixed(d === undefined ? 1 : d);
+  }
+  function fmtInt(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return Math.round(Number(v)).toLocaleString('en-US');
+  }
+  function showToast(msg, isError) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.toggle('error', !!isError);
+    t.classList.add('show');
+    clearTimeout(App.toastTimer);
+    App.toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
+  }
+  async function api(path, opts) {
+    var res = await fetch(path, opts || {});
+    var text = await res.text();
+    var data = null;
+    try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { error: text }; }
+    if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+    return data;
+  }
+  async function post(path, body) {
+    return api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+  }
+  function readFileAsBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result || '')); };
+      fr.onerror = function () { reject(new Error('文件读取失败')); };
+      fr.readAsDataURL(file);
+    });
+  }
+  function requestRender() {
+    if (App.renderQueued) return;
+    App.renderQueued = true;
+    requestAnimationFrame(function () {
+      App.renderQueued = false;
+      render();
+    });
+  }
+
+  /* ---------------- view / coordinates ---------------- */
+  function worldAspect() { return App.state ? App.state.height / App.state.width : 0.5; }
+  function resizeCanvas() {
+    var panel = $('mapPanel');
+    var cw = Math.max(100, panel.clientWidth);
+    var ch = Math.max(100, panel.clientHeight);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var canvas = $('map');
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    App.canvasSize = { w: cw, h: ch, dpr: dpr };
+    requestRender();
+  }
+  function fitView() {
+    if (!App.state) return;
+    var cw = App.canvasSize.w, ch = App.canvasSize.h;
+    var aspect = worldAspect();
+    var s = Math.min(cw * 0.93, ch * 0.90 / aspect);
+    App.view.scale = s;
+    App.view.offX = (cw - s) / 2;
+    App.view.offY = (ch - s * aspect) / 2;
+    App.view.fitted = true;
+    requestRender();
+  }
+  function getFitScale() {
+    if (!App.state) return 1000;
+    var aspect = worldAspect();
+    return Math.min(App.canvasSize.w * 0.93, App.canvasSize.h * 0.90 / aspect);
+  }
+  function lonLatToScreen(lon, lat) {
+    var st = App.state;
+    if (!st) return { x: 0, y: 0 };
+    var s = App.view.scale;
+    var worldH = s * st.height / st.width;
+    return {
+      x: App.view.offX + (lon + 180) / 360 * s,
+      y: App.view.offY + (90 - lat) / 180 * worldH
+    };
+  }
+  function screenToLonLat(x, y) {
+    var st = App.state;
+    if (!st) return { lon: 0, lat: 0 };
+    var s = App.view.scale;
+    var worldH = s * st.height / st.width;
+    return {
+      lon: ((x - App.view.offX) / s) * 360 - 180,
+      lat: 90 - ((y - App.view.offY) / worldH) * 180
+    };
+  }
+  function insideWorld(x, y) {
+    if (!App.state) return false;
+    var worldH = App.view.scale * worldAspect();
+    return x >= App.view.offX && x <= App.view.offX + App.view.scale &&
+           y >= App.view.offY && y <= App.view.offY + worldH;
+  }
+  function mousePos(e) {
+    var r = $('map').getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function negLon(lon) {
+    var v = ((lon + 180) % 360 + 360) % 360 - 180;
+    return v;
+  }
+  function clampLat(lat) { return Math.max(-89.5, Math.min(89.5, lat)); }
+
+  /* ---------------- river width law (mirror of core.constants) ---------------- */
+  function riverWidthPx(tier, f, widthScale, mapWidth) {
+    var tw = { 1: [1.0, 5.0], 2: [0.7, 2.6], 3: [0.5, 1.3] };
+    var t = tw[tier] || tw[2];
+    var ff = Math.max(0, Math.min(1, f));
+    var w = (t[0] + (t[1] - t[0]) * Math.pow(ff, 0.85)) * widthScale * (mapWidth / 1024);
+    return Math.max(0.35 * (mapWidth / 1024), w);
+  }
+
+  /* ---------------- rendering ---------------- */
+  function tileUrl(kind, z, tx, ty) {
+    var st = App.state;
+    var v = '0';
+    if (!st) return '';
+    if (kind === 'terrain' || kind === 'clay') v = String(st.terrain_version);
+    else if (kind === 'climate') v = String(st.climate_version) + '_' + String(st.terrain_version);
+    else if (kind === 'terray') v = st.terray ? String(st.terray.baked_at) : '0';
+    return '/api/tile?project=' + enc(st.name) + '&kind=' + kind + '&z=' + z +
+      '&x=' + tx + '&y=' + ty + '&v=' + v;
+  }
+  function getTileImage(url) {
+    var rec = App.tileImgs.get(url);
+    if (rec) return rec.img;
+    var img = new Image();
+    rec = { img: img, loaded: false, error: false };
+    App.tileImgs.set(url, rec);
+    img.onload = function () { rec.loaded = true; requestRender(); };
+    img.onerror = function () { rec.error = true; };
+    img.src = url;
+    return img;
+  }
+  function drawStreamlines(ctx) {
+    if (!App.state || !App.state.has_climate) return;
+    var feats = (App.streamlines && App.streamlines.features) || [];
+    if (!feats.length) return;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.88;
+    var lw = Math.max(1.2, Math.min(2.8, App.view.scale / 640));
+    for (var i = 0; i < feats.length; i++) {
+      var f = feats[i];
+      var coords = (f.geometry && f.geometry.coordinates) || [];
+      if (coords.length < 2) continue;
+      var props = f.properties || {};
+      ctx.strokeStyle = props.thermal === 'warm' ? '#ff8b64' : '#69c8ff';
+      ctx.fillStyle = props.thermal === 'warm' ? '#ff8b64' : '#69c8ff';
+      ctx.lineWidth = lw;
+      // split at the antimeridian so wrapped streamlines never draw a straight
+      // chord across the whole map
+      var started = false;
+      ctx.beginPath();
+      for (var k = 0; k < coords.length; k++) {
+        if (k > 0 && Math.abs(coords[k][0] - coords[k - 1][0]) > 180) {
+          ctx.stroke();
+          ctx.beginPath();
+          started = false;
+        }
+        var p = lonLatToScreen(coords[k][0], coords[k][1]);
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      // small arrowhead at 62% of polyline
+      var idx = Math.floor(coords.length * 0.62);
+      if (idx > 0 && idx < coords.length - 1) {
+        var a = lonLatToScreen(coords[idx - 1][0], coords[idx - 1][1]);
+        var b = lonLatToScreen(coords[idx][0], coords[idx][1]);
+        var ang = Math.atan2(b.y - a.y, b.x - a.x);
+        var hl = Math.max(4, lw * 2.6);
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x - hl * Math.cos(ang - 0.5), b.y - hl * Math.sin(ang - 0.5));
+        ctx.lineTo(b.x - hl * Math.cos(ang + 0.5), b.y - hl * Math.sin(ang + 0.5));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  function drawRivers(ctx) {
+    var feats = (App.rivers && App.rivers.features) || [];
+    if (!feats.length) return;
+    var s = App.view.scale;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (var i = 0; i < feats.length; i++) {
+      var feat = feats[i];
+      var coords = (feat.geometry && feat.geometry.coordinates) || [];
+      if (coords.length < 2) continue;
+      var props = feat.properties || {};
+      var tier = Number(props.tier) || 2;
+      if (!TIER_NAMES[tier]) tier = 2;
+      var wscale = Number(props.width_scale) || 1.0;
+      var selected = props.river_id === App.selectedRiverId;
+      var pts = [];
+      for (var k = 0; k < coords.length; k++) pts.push(lonLatToScreen(coords[k][0], coords[k][1]));
+      var seglens = [];
+      var total = 0;
+      for (var j = 0; j < pts.length - 1; j++) {
+        var dx = pts[j + 1].x - pts[j].x;
+        var dy = pts[j + 1].y - pts[j].y;
+        var l = Math.sqrt(dx * dx + dy * dy);
+        seglens.push(l); total += l;
+      }
+      if (total < 0.5) continue;
+      var acc = 0;
+      for (var m = 0; m < pts.length - 1; m++) {
+        var fm = (acc + seglens[m] * 0.5) / total;
+        acc += seglens[m];
+        var w = riverWidthPx(tier, fm, wscale, s);
+        if (w < 0.35) w = 0.35;
+        var wo = w + Math.max(1.1, w * 0.48);
+        if (selected) wo += 2.0;
+        ctx.strokeStyle = selected ? 'rgba(255,205,110,.92)' : 'rgba(6,34,52,.86)';
+        ctx.lineWidth = wo;
+        ctx.beginPath(); ctx.moveTo(pts[m].x, pts[m].y); ctx.lineTo(pts[m + 1].x, pts[m + 1].y); ctx.stroke();
+        ctx.strokeStyle = selected ? '#ffe4ac' :
+          (tier === 1 ? '#a8edff' : (tier === 2 ? '#7fd6ff' : '#69bfe8'));
+        ctx.lineWidth = w;
+        ctx.beginPath(); ctx.moveTo(pts[m].x, pts[m].y); ctx.lineTo(pts[m + 1].x, pts[m + 1].y); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function drawRiverNodes(ctx) {
+    if (App.mode !== 'river' || !App.showNodes) return;
+    var feats = (App.rivers && App.rivers.features) || [];
+    var s = App.view.scale;
+    ctx.save();
+    for (var i = 0; i < feats.length; i++) {
+      var feat = feats[i];
+      var props = feat.properties || {};
+      if (App.selectedRiverId && props.river_id !== App.selectedRiverId) continue;
+      if (!App.selectedRiverId && feats.length > 8 && i > 3) continue;
+      var coords = (feat.geometry && feat.geometry.coordinates) || [];
+      for (var k = 0; k < coords.length; k++) {
+        var p = lonLatToScreen(coords[k][0], coords[k][1]);
+        var r = props.river_id === App.selectedRiverId ? 4.2 : 3.0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = props.river_id === App.selectedRiverId ? '#ffe4ac' : '#bfeaff';
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#0a1a27';
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function drawDragPreview(ctx) {
+    var d = App.drag;
+    if (!d) return;
+    ctx.save();
+    if (d.type === 'draw' && d.points && d.points.length) {
+      ctx.strokeStyle = 'rgba(255,220,140,.95)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (var i = 0; i < d.points.length; i++) {
+        var p = lonLatToScreen(d.points[i][0], d.points[i][1]);
+        if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (var k = 0; k < d.points.length; k += Math.max(1, Math.floor(d.points.length / 10))) {
+        var q = lonLatToScreen(d.points[k][0], d.points[k][1]);
+        ctx.beginPath(); ctx.arc(q.x, q.y, 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd98a'; ctx.fill();
+      }
+    } else if (d.type === 'erase') {
+      var r = App.eraserRadius;
+      if (d.points && d.points.length) {
+        for (var j = 0; j < d.points.length; j++) {
+          var e = lonLatToScreen(d.points[j][0], d.points[j][1]);
+          ctx.beginPath(); ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(207,106,106,.16)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(240,150,150,.8)'; ctx.lineWidth = 1.2; ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+  function drawBrushCursor(ctx) {
+    if (App.mode !== 'terrain' || !App.pointer.inside || App.drag) return;
+    var st = App.state;
+    if (!st) return;
+    var p = App.pointer;
+    var rPx = Math.max(3, App.brushRadius * App.view.scale / st.width);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rPx, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(217,180,108,.07)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(242,217,164,.92)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  function render() {
+    var canvas = $('map');
+    var ctx = canvas.getContext('2d');
+    var cs = App.canvasSize;
+    ctx.setTransform(cs.dpr, 0, 0, cs.dpr, 0, 0);
+    ctx.clearRect(0, 0, cs.w, cs.h);
+    // backdrop
+    var grad = ctx.createRadialGradient(cs.w * 0.5, cs.h * 0.42, 60, cs.w * 0.5, cs.h * 0.42, Math.max(cs.w, cs.h) * 0.72);
+    grad.addColorStop(0, '#182b3f');
+    grad.addColorStop(0.58, '#101d2b');
+    grad.addColorStop(1, '#0a121c');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, cs.w, cs.h);
+    if (!App.state) return;
+    var st = App.state;
+    var s = App.view.scale;
+    var aspect = st.height / st.width;
+    var worldH = s * aspect;
+    var layer = App.layer;
+    if (layer === 'climate' && !st.has_climate) layer = 'terrain';
+    if (layer === 'terray' && !st.has_terray_ortho) layer = 'terrain';
+    var z = Math.max(0, Math.min(st.max_zoom, Math.round(Math.log2(Math.max(1, s / 256)))));
+    var tileDisp = s / Math.pow(2, z);
+    var nx = Math.pow(2, z);
+    var hz = Math.max(1, Math.round(256 * Math.pow(2, z) * aspect));
+    var ny = Math.ceil(hz / 256);
+    var tx0 = Math.floor((0 - App.view.offX) / tileDisp) - 1;
+    var tx1 = Math.ceil((cs.w - App.view.offX) / tileDisp) + 1;
+    var ty0 = Math.floor((0 - App.view.offY) / tileDisp) - 1;
+    var ty1 = Math.ceil((cs.h - App.view.offY) / tileDisp) + 1;
+    tx0 = Math.max(0, tx0); tx1 = Math.min(nx - 1, tx1);
+    ty0 = Math.max(0, ty0); ty1 = Math.min(ny - 1, ty1);
+    for (var ty = ty0; ty <= ty1; ty++) {
+      for (var tx = tx0; tx <= tx1; tx++) {
+        var url = tileUrl(layer, z, tx, ty);
+        var img = getTileImage(url);
+        var rec = App.tileImgs.get(url);
+        if (rec && rec.loaded) {
+          var dx = App.view.offX + tx * tileDisp;
+          var dy = App.view.offY + ty * tileDisp;
+          ctx.drawImage(img, dx, dy, tileDisp + 0.6, tileDisp + 0.6);
+        }
+      }
+    }
+    // subtle world frame
+    ctx.save();
+    ctx.strokeStyle = 'rgba(190,205,220,.22)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(App.view.offX, App.view.offY, s, worldH);
+    ctx.restore();
+    if (App.showOcean) drawStreamlines(ctx);
+    if (App.showRivers) drawRivers(ctx);
+    drawRiverNodes(ctx);
+    drawDragPreview(ctx);
+    drawBrushCursor(ctx);
+  }
+
+  /* ---------------- UI rendering ---------------- */
+  function kvHTML(rows) {
+    var h = '';
+    for (var i = 0; i < rows.length; i++) {
+      h += '<div class="k">' + esc(rows[i][0]) + '</div><div class="v">' + esc(rows[i][1]) + '</div>';
+    }
+    return h;
+  }
+  function climateStateLabel(st) {
+    if (!st.has_climate) return '未重算（点击 ⚡ 重算物理气候与洋流）';
+    if (st.climate_stale) return '已修改地形/河道，气候待重算';
+    return '已计算 · v' + st.climate_version;
+  }
+  function renderProjectInfo() {
+    var st = App.state;
+    if (!st) return;
+    $('projectInfo').innerHTML = kvHTML([
+      ['工程名', st.name],
+      ['高分辨率网格', st.width + ' × ' + st.height + '（等距圆柱）'],
+      ['引擎网格', st.engine_width + ' × ' + st.engine_height + '（面积加权）'],
+      ['陆地 / 海洋格', fmtInt(st.land_count) + ' / ' + fmtInt(st.ocean_count)],
+      ['河网条数', String(st.river_count) + '（其中自动 D8 可清空）'],
+      ['内陆湖泊', String(st.lakes_count)],
+      ['气候状态', climateStateLabel(st)],
+      ['覆写条目', String((st.overrides && st.overrides.overrides || []).length)],
+      ['标准目录', st.files.project_dir]
+    ]);
+    $('projMeta').textContent = st.width + '×' + st.height + ' · 引擎 ' + st.engine_width + '×' + st.engine_height +
+      (st.has_climate ? (st.climate_stale ? ' · 气候待重算' : ' · 气候 ✓') : ' · 未重算气候');
+    $('terrainInfo').innerHTML = kvHTML([
+      ['雕刻笔数', String(st.terrain_sculpt_count)],
+      ['地形版本', String(st.terrain_version)],
+      ['河网版本', String(st.river_version)],
+      ['气候版本', String(st.climate_version)],
+      ['气候待重算', st.climate_stale ? '是（请重新点击重算）' : '否'],
+      ['DEM SHA1', String(st.checksum).slice(0, 16) + '…']
+    ]);
+    $('sculptStat').textContent = '雕刻笔数：' + st.terrain_sculpt_count + ' · 地形版本 v' + st.terrain_version;
+  }
+  function renderTerrainStatsOnly() {
+    var st = App.state;
+    if (!st) return;
+    $('terrainInfo').innerHTML = kvHTML([
+      ['雕刻笔数', String(st.terrain_sculpt_count)],
+      ['地形版本', String(st.terrain_version)],
+      ['河网版本', String(st.river_version)],
+      ['气候版本', String(st.climate_version)],
+      ['气候待重算', st.climate_stale ? '是（请重新点击重算）' : '否'],
+      ['DEM SHA1', String(st.checksum || '').slice(0, 16) + '…']
+    ]);
+    $('sculptStat').textContent = '雕刻笔数：' + st.terrain_sculpt_count + ' · 地形版本 v' + st.terrain_version;
+    renderProjectInfo();
+    renderEngineInfo();
+  }
+  function renderLegend() {
+    var st = App.state;
+    var box = $('legend');
+    if (!st) { box.innerHTML = ''; return; }
+    box.classList.remove('lgClimate', 'collapsed');
+    var collapsed = App.legendCollapsed;
+    var title = '';
+    var body = '';
+    if (App.layer === 'climate' && st.has_climate) {
+      box.classList.add('lgClimate');
+      title = 'Peel 30 类中文动态图例';
+      var lg = st.legend || [];
+      var counts = (st.climate && st.climate.class_counts) || [];
+      body += '<div class="lgDesc">按 uuz 12 个月气温/降水降尺度后动态判定，叠加 climate_overrides.json。共 30 类，当前非零 ' +
+        lg.filter(function (x) { return x.count > 0; }).length + ' 类；海洋格不参与陆地分类。</div>';
+      body += '<div style="overflow-y:auto;">';
+      for (var i = 0; i < lg.length; i++) {
+        var it = lg[i];
+        body += '<div class="lgRow"><span class="sw" style="background:' + esc(it.color) + '"></span>' +
+          '<span class="lgCode">' + esc(it.code) + '</span>' +
+          '<span class="lgName" title="' + esc(it.name) + '">' + esc(it.name) + '</span>' +
+          '<span class="lgCnt">' + (it.count ? fmtInt(it.count) : '0') + '</span></div>';
+      }
+      body += '</div>';
+      body += '<div class="lgDesc" style="margin-top:5px;border-top:1px solid rgba(255,255,255,.08);padding-top:5px">' +
+        (App.showOcean ? '洋流流线：<span style="color:#ff8b64">暖流</span>（SST 高于纬向均值） / <span style="color:#69c8ff">寒流</span>（SST 低于纬向均值），全部零上陆 RK2。' : '勾选 [洋流] 叠加零上陆 RK2 平滑流线。') + '</div>';
+    } else {
+      title = '海拔 · 地形河网图例';
+      body += '<div class="lgDesc">分层设色 + Hillshade（脏瓦片 48px 外扩边距后裁切，接缝一致）。</div>';
+      body += '<div class="lgGrad"></div><div class="lgTicks"><span>-5000m</span><span>0</span><span>2500m</span><span>5000m+</span></div>';
+      body += '<div class="lgDesc" style="margin-top:6px;color:#ead7b2;font-weight:600">河流 3 级宽度 · f^0.85 沿程渐宽（宽度倍率 ' + App.widthScale.toFixed(2) + '×）</div>';
+      var previews = [
+        [1, '1·大江主干 1.0→5.0 px'],
+        [2, '2·一级支流 0.7→2.6 px'],
+        [3, '3·细溪 0.5→1.3 px']
+      ];
+      for (var k = 0; k < previews.length; k++) {
+        var t = previews[k][0];
+        body += '<div class="lgRow"><span class="sw" style="background:' + TIER_COLORS[t] + ';border-radius:50%"></span>' +
+          '<span class="lgName" style="white-space:normal">' + previews[k][1] + '</span></div>';
+      }
+      body += '<div class="lgDesc">16K 导出图与罗宾逊海报共享同一河宽函数（按地图宽度归一）。</div>';
+      if (st.has_climate) {
+        body += '<div class="lgDesc" style="color:#9bdcf7">当前工程已有气候输出：切换到 [柯本气候] 查看 Peel 30 类中文图例，勾选 [洋流] 查看 RK2 流线。</div>';
+      }
+    }
+    box.innerHTML = '<div class="lgTitle" id="legendTitle"><span>' + esc(title) + '</span><span>' + (collapsed ? '▸' : '▾') + '</span></div>' +
+      '<div class="lgBody' + (collapsed ? ' hidden' : '') + '">' + body + '</div>';
+    var titleEl = $('legendTitle');
+    if (titleEl) {
+      titleEl.onclick = function () {
+        App.legendCollapsed = !App.legendCollapsed;
+        renderLegend();
+      };
+    }
+  }
+  function renderOverrides() {
+    var st = App.state;
+    var box = $('overrideList');
+    if (!st) { box.innerHTML = ''; return; }
+    var ovs = ((st.overrides && st.overrides.overrides) || []);
+    if (!ovs.length) {
+      box.innerHTML = '<div class="hint" style="margin-top:4px">暂无覆写。添加后写入 climate_overrides.json；重新调用 uuz 引擎后仍自动叠加。</div>';
+      return;
+    }
+    var h = '';
+    for (var i = 0; i < ovs.length; i++) {
+      var o = ovs[i];
+      h += '<div class="override-item"><div class="ov-main"><b>' + esc(o.label || o.note || o.id) + '</b>' +
+        '<small>' + esc(fmt(o.lon, 2)) + '°, ' + esc(fmt(o.lat, 2)) + '° · 半径 ' + esc(fmt(o.radius_deg, 1)) + '° · ΔT ' +
+        esc(fmt(o.temp_delta_c, 1)) + '°C · 降水×' + esc(fmt(o.precip_scale, 2)) +
+        (o.climate_code ? ' · 强制 ' + esc(o.climate_code) : '') + '</small></div>' +
+        '<button data-del-ov="' + esc(o.id) + '">删</button></div>';
+    }
+    box.innerHTML = h;
+    var btns = box.querySelectorAll('[data-del-ov]');
+    for (var j = 0; j < btns.length; j++) {
+      btns[j].onclick = function () { deleteOverride(this.getAttribute('data-del-ov')); };
+    }
+  }
+  function renderEngineInfo() {
+    var st = App.state;
+    if (!st) return;
+    var caps = st.capabilities || {};
+    var eng = caps.engine || {};
+    var badge = $('engineBadge');
+    badge.textContent = eng.engine_kind === 'mock' ? 'Mock 协议兼容' : 'uuz 外部引擎';
+    badge.className = 'badge ' + (eng.engine_kind === 'mock' ? 'b-warn' : 'b-ok');
+    var rows = [
+      ['引擎', eng.label || '—'],
+      ['Node', (eng.node_version || '—') + ' · ' + String(eng.node_path || '—').split('\\').pop()],
+      ['CLI 入口', eng.engine_path || '—'],
+      ['输出目录', 'climate_output/（tmp+rename 原子写入）'],
+      ['状态', st.has_climate ? (st.climate_stale ? '气候已计算，但地形/河道已修改，待重算' : '气候输出已就绪') : '尚未重算气候'],
+    ];
+    $('engineInfo').innerHTML = kvHTML(rows);
+    var cl = st.climate;
+    var diag = '';
+    if (cl) {
+      var d = cl.diagnostics || {};
+      var rb = d.radiativeBalance || {};
+      var mf = d.monsoonFeedback || {};
+      var om = d.oceanMetrics || {};
+      var stats = d.stats || {};
+      diag += '<div class="diag-card"><b>气候统计</b> · MAT 陆地均值 <b>' + esc(fmt(cl.MAT_land_mean_c, 2)) + '°C</b> · MAP <b>' +
+        esc(fmt(cl.MAP_land_mean_mm, 1)) + ' mm</b><br>引擎耗时 ' + esc(fmt(cl.elapsed_ms, 0)) + ' ms · 覆写叠加 ' +
+        String(cl.override_applied || 0) + ' 条 · 流线 ' + String(cl.streamline_count || 0) + ' 条 · 瓦片 ' + String(cl.baked_tiles || '缓存') + '</div>';
+      diag += '<div class="diag-card"><b>辐射闭合</b> · 迭代 ' + esc(rb.iterations !== undefined ? rb.iterations : '—') +
+        ' 次 · maxResidualK ' + esc(rb.maxResidualK !== undefined ? rb.maxResidualK : '—') +
+        ' · <span class="' + (rb.converged ? 'ok' : 'bad') + '">' + (rb.converged ? '已收敛' : '未收敛') + '</span></div>';
+      diag += '<div class="diag-card"><b>季风反馈</b> · 迭代 ' + esc(mf.iterations !== undefined ? mf.iterations : '—') +
+        ' 次 · ΔU ' + esc(mf.maxDeltaU !== undefined ? mf.maxDeltaU : '—') + ' · ΔP ' +
+        esc(mf.maxDeltaPrecip !== undefined ? mf.maxDeltaPrecip : '—') +
+        ' · <span class="' + (mf.converged ? 'ok' : 'bad') + '">' + (mf.converged ? '已收敛' : '未收敛') + '</span></div>';
+      diag += '<div class="diag-card"><b>海洋指标</b> · 西/东边界流速比 <b>' + esc(fmt(om.westEastRatio, 2)) +
+        '</b> · 陆地最大流速 <b>' + esc(fmt(om.landMaxSpeed, 4)) + ' m/s</b> · 河道盐度耦合 <b>' +
+        (om.riverSalinityCoupled ? 'true' : 'false') + '</b></div>';
+      if (cl.warnings && cl.warnings.length) {
+        diag += '<div class="diag-card"><b>warnings</b><br>' + cl.warnings.map(esc).join('<br>') + '</div>';
+      }
+    } else {
+      diag += '<div class="diag-card">点击顶栏 <b>⚡ 重算物理气候与洋流</b> 调用 <code>node engine_cli.js --project ... --out .../climate_output</code>，随后自动 12 个月降尺度、重烘 <b>assets/tiles_climate</b> 并生成 RK2 流线。</div>';
+    }
+    $('engineDiag').innerHTML = diag;
+  }
+  function renderPlanetParams() {
+    var st = App.state;
+    if (!st) return;
+    var pp = st.planet_params || {};
+    var els = document.querySelectorAll('#planetParams [data-pp]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var key = el.getAttribute('data-pp');
+      if (!(key in pp)) continue;
+      if (el.type === 'checkbox') el.checked = !!pp[key];
+      else el.value = pp[key];
+    }
+  }
+  function renderTD() {
+    var st = App.state;
+    if (!st) return;
+    var cap = (st.capabilities && st.capabilities.terrain_diffusion) || {};
+    var card = $('tdCard');
+    if (cap.available) {
+      card.style.borderColor = 'rgba(140,150,255,.6)';
+      $('tdStatus').innerHTML = '<span class="badge b-pro">GPU 就绪</span> ' + esc(cap.gpu || '') + ' · ' + esc(cap.note || '');
+    } else {
+      card.style.borderColor = 'rgba(140,150,255,.22)';
+      $('tdStatus').innerHTML = '<span class="badge">待命</span> ' + esc(cap.note || '未检测到本地 GPU 插件环境');
+    }
+  }
+  function renderGross() {
+    var st = App.state;
+    if (!st) return;
+    $('grossToggle').checked = !!st.gross_extension;
+    var panel = $('grossExtensionPanel');
+    if (st.gross_extension) {
+      panel.classList.remove('hidden');
+      $('grossExtensionMsg').textContent = '当前为通用纯净工程：世界观扩展包已开启接口占位，未加载 7,695 格经济槽位 / 民族 / 国家 / 商品数据；仅在加载世界观/剧情扩展包时激活。';
+    } else {
+      panel.classList.add('hidden');
+    }
+  }
+  function renderRiverList() {
+    var feats = (App.rivers && App.rivers.features) || [];
+    $('riverCountBadge').textContent = String(feats.length);
+    var box = $('riverList');
+    if (!feats.length) {
+      box.innerHTML = '<div class="hint">暂无河流。在河道编辑模式选择 [✎ 连续自由画河] 拖拽绘制。</div>';
+      return;
+    }
+    var h = '';
+    for (var i = 0; i < feats.length; i++) {
+      var f = feats[i];
+      var p = f.properties || {};
+      var rid = String(p.river_id || '');
+      var tier = Number(p.tier) || 2;
+      var auto = p.source_type === 'auto_d8';
+      h += '<div class="river-item' + (rid === App.selectedRiverId ? ' selected' : '') + '" data-rid="' + esc(rid) + '">' +
+        '<span class="river-dot" style="background:' + (TIER_COLORS[tier] || TIER_COLORS[2]) + '"></span>' +
+        '<span class="rname">' + esc(p.name || rid) + '</span>' +
+        '<span class="rmeta">' + esc(TIER_NAMES[tier] || '支流') + ' · ' + (auto ? 'D8' : '手绘') + ' · ' + esc(fmt(p.width_scale, 2)) + '×</span></div>';
+    }
+    box.innerHTML = h;
+    var items = box.querySelectorAll('.river-item');
+    for (var j = 0; j < items.length; j++) {
+      items[j].onclick = function () {
+        App.selectedRiverId = this.getAttribute('data-rid');
+        renderRiverList(); requestRender();
+      };
+    }
+  }
+  function renderWidthPreview() {
+    var wrap = $('widthPreview');
+    var canvas = wrap.querySelector('canvas');
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.width = 480; canvas.height = 52;
+      wrap.appendChild(canvas);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, 240, 26);
+    ctx.fillStyle = '#0e1823';
+    ctx.fillRect(0, 0, 240, 26);
+    var ys = [5, 13, 21];
+    for (var t = 1; t <= 3; t++) {
+      var y = ys[t - 1];
+      for (var x = 12; x < 228; x += 4) {
+        var f = (x - 12) / 216;
+        var w = riverWidthPx(t, f, App.widthScale, 1024);
+        ctx.strokeStyle = TIER_COLORS[t];
+        ctx.lineWidth = w;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 4, y); ctx.stroke();
+      }
+    }
+  }
+  function updateModeUI() {
+    var btns = document.querySelectorAll('.mode-btn');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-mode') === App.mode);
+    }
+    $('panelBrowse').classList.toggle('hidden', App.mode !== 'browse');
+    $('panelTerrain').classList.toggle('hidden', App.mode !== 'terrain');
+    $('panelRiver').classList.toggle('hidden', App.mode !== 'river');
+    var pillText = { browse: '✋ 浏览查看', terrain: '⛰ 地形雕刻', river: '〰 河道编辑' };
+    $('modePillText').textContent = pillText[App.mode] || App.mode;
+    $('modePillDot').style.background = App.mode === 'browse' ? '#d9b46c' : (App.mode === 'terrain' ? '#e0a35a' : '#7fe3ff');
+    updateCursor();
+    App.debug.lastMode = App.mode;
+    requestRender();
+  }
+  function updateCursor() {
+    var c = $('map');
+    var cls = 'cursor-grab';
+    if (App.mode === 'terrain') cls = 'cursor-brush';
+    else if (App.mode === 'river') {
+      if (App.riverAction === 'eraser') cls = 'cursor-eraser';
+      else if (App.riverAction === 'nodes') cls = 'cursor-node';
+      else cls = 'cursor-river';
+    }
+    if (App.drag && App.drag.type === 'pan') cls = 'cursor-grabbing';
+    c.className = cls;
+  }
+  function syncLayerButtons() {
+    var all = document.querySelectorAll('#layerButtons button, #layerPill button[data-layer]');
+    for (var i = 0; i < all.length; i++) {
+      all[i].classList.toggle('active', all[i].getAttribute('data-layer') === App.layer);
+    }
+    renderLegend();
+  }
+  function syncOceanCheckboxes() {
+    $('showOcean').checked = App.showOcean;
+    $('showOceanPill').checked = App.showOcean;
+    renderLegend();
+  }
+  function renderGallery() {
+    var st = App.state;
+    var grid = $('galleryGrid');
+    if (!st) return;
+    var items = st.gallery || [];
+    var h = '';
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      h += '<div class="gallery-card"><div class="gallery-card-head"><b>' + esc(it.title) + '</b>' +
+        '<div class="row"><button data-regen="' + esc(it.key) + '"' + (App.galleryBusy ? ' disabled' : '') + '>⟳ 重生成</button>' +
+        (it.exists ? '<button data-dl="' + esc(it.url) + '">⬇</button>' : '') + '</div></div>' +
+        '<div class="desc">' + esc(it.desc) + '</div>';
+      if (it.exists && it.url) {
+        h += '<img class="gallery-preview" alt="' + esc(it.title) + '" src="' + esc(it.url) + '">';
+      } else {
+        h += '<div class="gallery-empty">尚未生成<br>点击上方 [⟳ 全部重生成] 按最新地形与手绘河网生成</div>';
+      }
+      h += '</div>';
+    }
+    grid.innerHTML = h;
+    var regenBtns = grid.querySelectorAll('[data-regen]');
+    for (var j = 0; j < regenBtns.length; j++) {
+      regenBtns[j].onclick = function () { regenerateGallery(this.getAttribute('data-regen')); };
+    }
+    var dlBtns = grid.querySelectorAll('[data-dl]');
+    for (var k = 0; k < dlBtns.length; k++) {
+      dlBtns[k].onclick = function () { window.open(this.getAttribute('data-dl'), '_blank'); };
+    }
+    var ter = st.terray;
+    $('terrayIngestInfo').textContent = ter ? ('已回烘 ' + ter.tile_count + ' 张瓦片 · ' + ter.width + '×' + ter.height) : '尚未回烘';
+    $('terrayExportInfo').textContent = '当前地形版本 v' + st.terrain_version + ' · 海洋 NoData -9999';
+  }
+  function applyState(st, opts) {
+    opts = opts || {};
+    App.state = st;
+    App.projectName = st.name;
+    App.rivers = st.rivers || { type: 'FeatureCollection', features: [] };
+    if (App.layer === 'climate' && !st.has_climate) App.layer = 'terrain';
+    if (App.layer === 'terray' && !st.has_terray_ortho) App.layer = 'terrain';
+    if (App.selectedRiverId) {
+      var found = false;
+      var feats = App.rivers.features || [];
+      for (var i = 0; i < feats.length; i++) {
+        if ((feats[i].properties || {}).river_id === App.selectedRiverId) { found = true; break; }
+      }
+      if (!found) App.selectedRiverId = null;
+    }
+    // populate class select once
+    var sel = $('ovClass');
+    if (sel && sel.options.length <= 1 && st.legend) {
+      for (var k = 0; k < st.legend.length; k++) {
+        var o = document.createElement('option');
+        o.value = st.legend[k].code;
+        o.textContent = st.legend[k].code + ' · ' + st.legend[k].name;
+        sel.appendChild(o);
+      }
+    }
+    $('projectSelect').value = st.name;
+    syncLayerButtons();
+    renderProjectInfo();
+    renderTerrainStatsOnly();
+    renderOverrides();
+    renderEngineInfo();
+    renderPlanetParams();
+    renderTD();
+    renderGross();
+    renderRiverList();
+    renderWidthPreview();
+    renderGallery();
+    if (opts.fit) fitView(); else requestRender();
+  }
+
+  /* ---------------- loading ---------------- */
+  async function loadProjects(selectName) {
+    var data = await api('/api/projects');
+    App.projects = data.projects || [];
+    var sel = $('projectSelect');
+    sel.innerHTML = '';
+    for (var i = 0; i < App.projects.length; i++) {
+      var p = App.projects[i];
+      var o = document.createElement('option');
+      o.value = p.name;
+      o.textContent = p.name + (p.has_climate ? ' ✓' : '');
+      sel.appendChild(o);
+    }
+    var name = selectName || (App.state && App.state.name) || (App.projects[0] && App.projects[0].name);
+    if (!name) return;
+    sel.value = name;
+    await loadState(name, { fit: true });
+  }
+  async function loadState(name, opts) {
+    var st = await api('/api/state?project=' + enc(name));
+    App.selectedRiverId = null;
+    App.streamlines = { type: 'FeatureCollection', features: [] };
+    App.layer = 'terrain';
+    App.showOcean = false;
+    hideHover();
+    App.tileImgs.clear();
+    App.legendCollapsed = false;
+    syncOceanCheckboxes();
+    $('showRivers').checked = App.showRivers;
+    applyState(st, opts || {});
+    if (st.has_climate) fetchStreamlines();
+    // default override form coords if none
+  }
+  async function refreshState(preserveLayer) {
+    if (!App.state) return;
+    var st = await api('/api/state?project=' + enc(App.state.name));
+    applyState(st, { fit: false });
+    if (App.state.has_climate) fetchStreamlines();
+  }
+  async function fetchStreamlines() {
+    if (!App.state) return;
+    try {
+      var data = await api('/api/streamlines?project=' + enc(App.state.name));
+      App.streamlines = data || { type: 'FeatureCollection', features: [] };
+      requestRender();
+    } catch (e) { /* ignore */ }
+  }
+  async function reloadRivers() {
+    if (!App.state) return;
+    try {
+      var data = await api('/api/rivers?project=' + enc(App.state.name));
+      App.rivers = data || { type: 'FeatureCollection', features: [] };
+      if (App.state) App.state.river_count = (App.rivers.features || []).length;
+      renderRiverList();
+      requestRender();
+    } catch (e) { showToast('河网重载失败：' + e.message, true); }
+  }
+
+  /* ---------------- hover / explain ---------------- */
+  function hideHover() {
+    App.hover.active = false;
+    var tip = $('hoverTip');
+    tip.style.display = 'none';
+  }
+  function scheduleHover(x, y) {
+    App.pointer.x = x; App.pointer.y = y; App.pointer.inside = true;
+    if (App.drag) { hideHover(); return; }
+    clearTimeout(App.hoverTimer);
+    App.hoverTimer = setTimeout(function () { doHover(x, y); }, 120);
+  }
+  async function doHover(x, y) {
+    if (!App.state || App.drag) return;
+    if (!insideWorld(x, y)) { hideHover(); return; }
+    var ll = screenToLonLat(x, y);
+    var lon = Math.max(-180, Math.min(180, negLon(ll.lon)));
+    var lat = clampLat(ll.lat);
+    App.debug.explainCalls++;
+    try {
+      var data = await api('/api/explain?project=' + enc(App.state.name) + '&lon=' + lon.toFixed(2) + '&lat=' + lat.toFixed(2));
+      if (!App.pointer.inside || App.drag) return;
+      App.hover = { active: true, lon: lon, lat: lat, data: data, x: x, y: y };
+      renderHover();
+    } catch (e) {
+      // ignore transient
+    }
+  }
+  function climateLineHTML(d) {
+    if (d.climate_name) {
+      return '<div class="tipClimate"><span class="sw" style="background:' + esc(d.climate_color || '#23374a') + '"></span>' +
+        esc(d.climate_code || '') + ' · ' + esc(d.climate_name) + '</div>';
+    }
+    return '<div class="tipClimate"><span class="sw" style="background:#12304a"></span>' + (d.is_land ? '未知气候' : '海洋格（仅 SST，不读陆地气温）') + '</div>';
+  }
+  function renderHover() {
+    var h = App.hover;
+    if (!h.active || !h.data) return;
+    var d = h.data;
+    var tip = $('hoverTip');
+    var soilTxt = (d.soil_moisture !== null && d.soil_moisture !== undefined)
+      ? ('土壤湿度 <b>' + fmt(d.soil_moisture, 3) + '</b> · ' + esc(d.soil_note || ''))
+      : (d.is_land ? '土壤湿度 —（暂无气候输出）' : '土壤湿度 —（海洋格不参与陆地土壤湿度）');
+    var html = '<div class="tipHead">经度 <b>' + fmt(d.lon, 2) + '°</b> · 纬度 <b>' + fmt(d.lat, 2) + '°</b> · ' +
+      esc(d.surface || (d.is_land ? '陆地' : '海洋')) + ' · 海拔 <b>' + fmt(d.elevation_m, 0) + ' m</b></div>' +
+      climateLineHTML(d) +
+      '<div class="tipStats">年均温 <b>' + fmt(d.annual_temp_c, 2) + '°C</b> · 年降水 <b>' + fmt(d.annual_precip_mm, 0) +
+      ' mm</b> · 最冷/最热月 ' + fmt(d.coldest_month_c, 1) + ' / ' + fmt(d.hottest_month_c, 1) + '°C</div>' +
+      '<div class="tipSoil">' + soilTxt + '</div>' +
+      '<div class="tipExplain"><span class="uuzTag">' + esc(d.explain_source || 'explain') + '</span>' + esc(d.explanation || '') + '</div>';
+    tip.innerHTML = html;
+    tip.style.display = 'block';
+    var cw = App.canvasSize.w, ch = App.canvasSize.h;
+    var left = Math.min(Math.max(h.x + 16, 8), Math.max(8, cw - 452));
+    var top = Math.min(Math.max(h.y + 14, 8), Math.max(8, ch - 250));
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    // right probe card
+    $('probeCoords').textContent = fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°';
+    var probe = '<div class="probe-grid">' +
+      '<div class="k">地表 / 海拔</div><div class="v">' + esc(d.surface) + ' · <b>' + fmt(d.elevation_m, 0) + ' m</b></div>' +
+      '<div class="k">年均温 / 年降水</div><div class="v">' + fmt(d.annual_temp_c, 2) + '°C / ' + fmt(d.annual_precip_mm, 0) + ' mm</div>' +
+      '<div class="k">最冷 / 最热月</div><div class="v">' + fmt(d.coldest_month_c, 1) + '°C / ' + fmt(d.hottest_month_c, 1) + '°C</div>' +
+      '<div class="k">1月 / 7月风向</div><div class="v">' + esc(d.winter_wind || '—') + ' / ' + esc(d.summer_wind || '—') + '</div>' +
+      '<div class="k">距海 / 海流</div><div class="v">' + esc(d.ocean_distance_note || '—') + '</div>' +
+      '<div class="k">地形雨影</div><div class="v">' + esc(d.rain_shadow || '—') + '</div>' +
+      '</div>' + climateLineHTML(d) +
+      '<div class="probe-soil">' + soilTxt + '</div>' +
+      (d.override_note ? '<div class="probe-soil" style="background:rgba(217,180,108,.09);border-color:rgba(217,180,108,.3);color:#f0dcb4">手动覆写：' + esc(d.override_note) + '</div>' : '') +
+      '<div class="probe-explain"><span class="uuzTag">' + esc(d.explain_source || 'explain') + '</span>' + esc(d.explanation || '') + '</div>';
+    $('probeContent').innerHTML = probe;
+    $('probeContent').classList.remove('probe-empty');
+  }
+
+  /* ---------------- mode / layer handlers ---------------- */
+  function setMode(mode) {
+    if (mode !== 'browse' && mode !== 'terrain' && mode !== 'river') return;
+    App.mode = mode;
+    App.drag = null;
+    hideHover();
+    updateModeUI();
+  }
+  function setLayer(layer) {
+    if (!App.state) return;
+    if (layer === 'climate' && !App.state.has_climate) {
+      showToast('尚未生成气候输出：请先点击 [⚡ 重算物理气候与洋流]', true);
+      return;
+    }
+    if (layer === 'terray' && !App.state.has_terray_ortho) {
+      showToast('尚未回烘 Terray 正射：请打开 [🖼 图册与海报] 导入正射 PNG', true);
+      return;
+    }
+    App.layer = layer;
+    App.legendCollapsed = false;
+    syncLayerButtons();
+    requestRender();
+  }
+  function setRiverAction(act) {
+    if (['free', 'redraw', 'eraser', 'nodes'].indexOf(act) < 0) return;
+    App.riverAction = act;
+    var btns = document.querySelectorAll('#riverActions button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('active', btns[i].getAttribute('data-act') === act);
+    $('eraserRow').classList.toggle('hidden', act !== 'eraser');
+    var hints = {
+      free: '自由画河：按住左键一笔拖完自动抽稀 + Chaikin 平滑；河道模式点击空白绝不触发地形雕刻。',
+      redraw: '选中一笔重画：先点中旧河并按住拖拽画新线，覆盖旧几何，保留 river_id / 名称 / 级别，并更新 width_scale。',
+      eraser: '橡皮扫除：按住左键扫除多余支流或河段；可一键清空自动 D8 河。',
+      nodes: '微调节点：默认隐藏节点；勾选 [显示节点] 后拖拽节点，邻近节点按比例软跟随（±1:0.55 / ±2:0.25）。'
+    };
+    $('riverHint').textContent = hints[act];
+    updateCursor();
+    requestRender();
+  }
+  function setTier(tier) {
+    App.tier = tier;
+    var btns = document.querySelectorAll('#tierButtons button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('active', Number(btns[i].getAttribute('data-tier')) === tier);
+    renderLegend();
+  }
+  function setBrush(brush) {
+    if (BRUSH_MODES.indexOf(brush) < 0) return;
+    App.brush = brush;
+    var btns = document.querySelectorAll('#brushButtons button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('active', btns[i].getAttribute('data-brush') === brush);
+  }
+
+  /* ---------------- terrain editing (only in terrain mode) ---------------- */
+  function brushJobFromScreen(x, y) {
+    if (App.mode !== 'terrain' || !App.state) return null;
+    if (!insideWorld(x, y)) return null;
+    var ll = screenToLonLat(x, y);
+    return {
+      project: App.state.name,
+      lon: Math.max(-180, Math.min(180, negLon(ll.lon))),
+      lat: clampLat(ll.lat),
+      radius_px: App.brushRadius,
+      mode: App.brush,
+      strength: App.brushStrength,
+      coast_protect: $('coastProtect').checked
+    };
+  }
+  function terrainDab(x, y) {
+    if (App.mode !== 'terrain') return;
+    var job = brushJobFromScreen(x, y);
+    if (!job) return;
+    App.terrainPending = job;
+    if (!App.terrainBusy) flushTerrain();
+  }
+  async function flushTerrain() {
+    if (App.terrainBusy) return;
+    var job = App.terrainPending;
+    App.terrainPending = null;
+    if (!job) return;
+    App.terrainBusy = true;
+    App.debug.terrainApplyCalls++;
+    try {
+      var res = await post('/api/terrain/apply', job);
+      if (res.changed && App.state) {
+        App.state.terrain_sculpt_count = res.terrain_sculpt_count;
+        App.state.terrain_version = res.terrain_version;
+        App.state.checksum = res.dem_checksum;
+        if (App.state.has_climate) App.state.climate_stale = true;
+        renderTerrainStatsOnly();
+        requestRender();
+      }
+    } catch (e) {
+      showToast('雕刻失败：' + e.message, true);
+    } finally {
+      App.terrainBusy = false;
+      if (App.terrainPending) flushTerrain();
+    }
+  }
+  async function undoTerrain() {
+    if (!App.state) return;
+    try {
+      var res = await post('/api/terrain/undo', { project: App.state.name });
+      if (res.undone) {
+        await refreshState(true);
+        showToast('已撤销上一笔地形雕刻');
+      } else {
+        showToast('没有可撤销的地形笔迹');
+      }
+    } catch (e) { showToast('撤销失败：' + e.message, true); }
+  }
+  async function doOrogeny() {
+    if (!App.state) return;
+    try {
+      var res = await post('/api/terrain/orogeny', { project: App.state.name, strength: 1.0 });
+      if (res.changed) {
+        await refreshState(true);
+        showToast('河流反推分水岭造山带完成：最大抬升 ' + fmt(res.max_add_m, 0) + ' m');
+      } else {
+        showToast('造山带未生成：' + (res.reason || '无河流'), true);
+      }
+    } catch (e) { showToast('造山带失败：' + e.message, true); }
+  }
+
+  /* ---------------- river interactions ---------------- */
+  function cloneCoords(feat) {
+    var out = [];
+    var coords = feat.geometry.coordinates;
+    for (var i = 0; i < coords.length; i++) out.push([coords[i][0], coords[i][1]]);
+    return out;
+  }
+  function hitTestRiver(x, y) {
+    var feats = (App.rivers && App.rivers.features) || [];
+    var best = null, bestD = 14;
+    for (var i = 0; i < feats.length; i++) {
+      var f = feats[i];
+      var coords = (f.geometry && f.geometry.coordinates) || [];
+      for (var j = 0; j < coords.length - 1; j++) {
+        var a = lonLatToScreen(coords[j][0], coords[j][1]);
+        var b = lonLatToScreen(coords[j + 1][0], coords[j + 1][1]);
+        var dx = b.x - a.x, dy = b.y - a.y;
+        var den = dx * dx + dy * dy;
+        var t = den > 1e-9 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / den)) : 0;
+        var px = a.x + t * dx, py = a.y + t * dy;
+        var d = Math.hypot(x - px, y - py);
+        if (d < bestD) { bestD = d; best = f; }
+      }
+    }
+    return best;
+  }
+  function hitTestNode(x, y) {
+    var feats = (App.rivers && App.rivers.features) || [];
+    var best = null, bestD = 11;
+    for (var i = 0; i < feats.length; i++) {
+      var f = feats[i];
+      var props = f.properties || {};
+      if (App.selectedRiverId && props.river_id !== App.selectedRiverId) continue;
+      var coords = (f.geometry && f.geometry.coordinates) || [];
+      for (var k = 0; k < coords.length; k++) {
+        var p = lonLatToScreen(coords[k][0], coords[k][1]);
+        var d = Math.hypot(x - p.x, y - p.y);
+        if (d < bestD) { bestD = d; best = { riverId: props.river_id, index: k }; }
+      }
+    }
+    return best;
+  }
+  function findRiver(id) {
+    var feats = (App.rivers && App.rivers.features) || [];
+    for (var i = 0; i < feats.length; i++) {
+      if ((feats[i].properties || {}).river_id === id) return feats[i];
+    }
+    return null;
+  }
+  function addDrawPoint(x, y) {
+    if (!App.drag || App.drag.type !== 'draw') return;
+    var ll = screenToLonLat(x, y);
+    var lon = Math.max(-180, Math.min(180, negLon(ll.lon)));
+    var lat = clampLat(ll.lat);
+    var pts = App.drag.points;
+    if (pts.length) {
+      var last = pts[pts.length - 1];
+      var ls = lonLatToScreen(last[0], last[1]);
+      if (Math.hypot(x - ls.x, y - ls.y) < 2.4) return;
+    }
+    pts.push([lon, lat]);
+  }
+  function addEraserPoint(x, y) {
+    if (!App.drag || App.drag.type !== 'erase') return;
+    var ll = screenToLonLat(x, y);
+    var lon = Math.max(-180, Math.min(180, negLon(ll.lon)));
+    var lat = clampLat(ll.lat);
+    var pts = App.drag.points;
+    if (pts.length) {
+      var last = pts[pts.length - 1];
+      var ls = lonLatToScreen(last[0], last[1]);
+      if (Math.hypot(x - ls.x, y - ls.y) < 4) return;
+    }
+    pts.push([lon, lat]);
+  }
+  function updateNodeDrag(x, y) {
+    var d = App.drag;
+    if (!d || d.type !== 'node') return;
+    var feat = findRiver(d.riverId);
+    if (!feat) return;
+    var ll = screenToLonLat(x, y);
+    var nlon = Math.max(-180, Math.min(180, negLon(ll.lon)));
+    var nlat = clampLat(ll.lat);
+    var old = d.startCoords[d.index];
+    var dlon = nlon - old[0], dlat = nlat - old[1];
+    var coords = [];
+    for (var i = 0; i < d.startCoords.length; i++) coords.push([d.startCoords[i][0], d.startCoords[i][1]]);
+    function clampPt(p) { return [Math.max(-180, Math.min(180, p[0])), Math.max(-90, Math.min(90, p[1]))]; }
+    coords[d.index] = clampPt([nlon, nlat]);
+    var offs = [[1, 0.55], [-1, 0.55], [2, 0.25], [-2, 0.25]];
+    for (var k = 0; k < offs.length; k++) {
+      var j = d.index + offs[k][0];
+      if (j >= 0 && j < coords.length) {
+        var w = offs[k][1] * ((j === 0 || j === coords.length - 1) ? 0.5 : 1.0);
+        coords[j] = clampPt([d.startCoords[j][0] + dlon * w, d.startCoords[j][1] + dlat * w]);
+      }
+    }
+    feat.geometry.coordinates = coords;
+    d.finalLon = nlon; d.finalLat = nlat;
+    requestRender();
+  }
+  async function finishRiverDrag() {
+    var d = App.drag;
+    App.drag = null;
+    updateCursor();
+    if (!d) return;
+    if (d.type === 'draw') {
+      var pts = d.points || [];
+      if (pts.length < 2) { requestRender(); return; }
+      try {
+        if (d.redrawOf) {
+          App.debug.riverRedrawCalls++;
+          var res2 = await post('/api/rivers/redraw', {
+            project: App.state.name, river_id: d.redrawOf, points: pts,
+            width_scale: App.widthScale
+          });
+          App.selectedRiverId = d.redrawOf;
+          await reloadRivers();
+          requestRender();
+          showToast('已重画并替换几何（保留 ID / 名称 / 级别，宽度倍率 ' + App.widthScale.toFixed(2) + '×）');
+        } else {
+          App.debug.riverAddCalls++;
+          var res = await post('/api/rivers/add', {
+            project: App.state.name, points: pts, tier: App.tier,
+            width_scale: App.widthScale
+          });
+          App.selectedRiverId = res.feature.properties.river_id;
+          await reloadRivers();
+          requestRender();
+          showToast('已新增 ' + TIER_NAMES[App.tier] + '（' + res.feature.geometry.coordinates.length + ' 节点，已抽稀+平滑）');
+        }
+      } catch (e) { showToast('河道保存失败：' + e.message, true); requestRender(); }
+    } else if (d.type === 'erase') {
+      var epts = d.points || [];
+      if (!epts.length) { requestRender(); return; }
+      var radiusDeg = App.eraserRadius / App.view.scale * 360;
+      try {
+        App.debug.riverEraseCalls++;
+        var res3 = await post('/api/rivers/erase', {
+          project: App.state.name, points: epts, radius_deg: radiusDeg
+        });
+        if (App.selectedRiverId && !findRiver(App.selectedRiverId)) App.selectedRiverId = null;
+        await reloadRivers();
+        requestRender();
+        showToast('橡皮扫除完成：调整 ' + res3.removed_or_trimmed + ' 条河道');
+      } catch (e) { showToast('橡皮扫除失败：' + e.message, true); }
+    } else if (d.type === 'node') {
+      if (d.finalLon !== undefined) {
+        try {
+          App.debug.riverMoveNodeCalls++;
+          await post('/api/rivers/move_node', {
+            project: App.state.name, river_id: d.riverId, index: d.index,
+            lon: d.finalLon, lat: d.finalLat, proportional: true
+          });
+          await reloadRivers();
+          requestRender();
+          showToast('节点已移动（邻近节点按比例软跟随）');
+        } catch (e) { showToast('节点移动失败：' + e.message, true); await reloadRivers(); }
+      } else {
+        await reloadRivers();
+      }
+    }
+  }
+
+  /* ---------------- canvas events ---------------- */
+  function onMouseDown(e) {
+    if (e.button !== 0 || !App.state) return;
+    var p = mousePos(e);
+    App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
+    hideHover();
+    if (App.mode === 'browse') {
+      App.drag = {
+        type: 'pan', startX: p.x, startY: p.y,
+        startOffX: App.view.offX, startOffY: App.view.offY,
+        moved: false
+      };
+      updateCursor();
+      return;
+    }
+    if (App.mode === 'terrain') {
+      if (!insideWorld(p.x, p.y)) return;
+      App.drag = { type: 'brush' };
+      App.terrainLastDab = { x: p.x, y: p.y };
+      terrainDab(p.x, p.y);
+      requestRender();
+      return;
+    }
+    if (App.mode === 'river') {
+      if (!insideWorld(p.x, p.y)) return;
+      if (App.riverAction === 'free') {
+        App.drag = { type: 'draw', points: [] };
+        addDrawPoint(p.x, p.y);
+        requestRender();
+      } else if (App.riverAction === 'redraw') {
+        var hit = hitTestRiver(p.x, p.y);
+        if (!hit) {
+          App.debug.lastBlankRiverClickAt = Date.now();
+          showToast('重画模式：请点中一条旧河后直接拖拽画新线', true);
+          return;
+        }
+        App.selectedRiverId = (hit.properties || {}).river_id;
+        renderRiverList();
+        App.drag = { type: 'draw', points: [], redrawOf: App.selectedRiverId };
+        addDrawPoint(p.x, p.y);
+        requestRender();
+      } else if (App.riverAction === 'eraser') {
+        App.drag = { type: 'erase', points: [] };
+        addEraserPoint(p.x, p.y);
+        requestRender();
+      } else if (App.riverAction === 'nodes') {
+        if (!App.showNodes) {
+          showToast('微调节点默认隐藏：请先勾选 [显示节点]', true);
+          return;
+        }
+        var nh = hitTestNode(p.x, p.y);
+        if (nh) {
+          var f = findRiver(nh.riverId);
+          if (f) {
+            App.selectedRiverId = nh.riverId;
+            renderRiverList();
+            App.drag = {
+              type: 'node', riverId: nh.riverId, index: nh.index,
+              startCoords: cloneCoords(f)
+            };
+            updateCursor();
+            requestRender();
+          }
+        } else {
+          var hit2 = hitTestRiver(p.x, p.y);
+          if (hit2) {
+            App.selectedRiverId = (hit2.properties || {}).river_id;
+            renderRiverList();
+            requestRender();
+          }
+        }
+      }
+    }
+  }
+  function onMouseMove(e) {
+    var p = mousePos(e);
+    App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
+    var d = App.drag;
+    if (d) {
+      if (d.type === 'pan') {
+        var dx = p.x - d.startX, dy = p.y - d.startY;
+        if (Math.abs(dx) + Math.abs(dy) > 2) d.moved = true;
+        App.view.offX = d.startOffX + dx;
+        App.view.offY = d.startOffY + dy;
+        requestRender();
+        return;
+      }
+      if (d.type === 'brush') {
+        var last = App.terrainLastDab;
+        var minDist = Math.max(3, (App.brushRadius * App.view.scale / (App.state ? App.state.width : 1024)) * 0.45);
+        if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= minDist) {
+          App.terrainLastDab = { x: p.x, y: p.y };
+          terrainDab(p.x, p.y);
+        }
+        requestRender();
+        return;
+      }
+      if (d.type === 'draw') {
+        addDrawPoint(p.x, p.y);
+        requestRender();
+        return;
+      }
+      if (d.type === 'erase') {
+        addEraserPoint(p.x, p.y);
+        requestRender();
+        return;
+      }
+      if (d.type === 'node') {
+        updateNodeDrag(p.x, p.y);
+        return;
+      }
+    }
+    if (App.mode === 'terrain') requestRender();
+    scheduleHover(p.x, p.y);
+  }
+  function onMouseUp(e) {
+    var d = App.drag;
+    if (!d) return;
+    if (d.type === 'pan') {
+      App.drag = null;
+      updateCursor();
+      if (!d.moved) {
+        var p = mousePos(e);
+        scheduleHover(p.x, p.y);
+      }
+      return;
+    }
+    if (d.type === 'brush') {
+      App.drag = null;
+      requestRender();
+      return;
+    }
+    if (d.type === 'draw' || d.type === 'erase' || d.type === 'node') {
+      finishRiverDrag();
+      return;
+    }
+    App.drag = null;
+    updateCursor();
+  }
+  function onMouseLeave() {
+    App.pointer.inside = false;
+    clearTimeout(App.hoverTimer);
+    hideHover();
+    requestRender();
+  }
+  function onWheel(e) {
+    if (!App.state) return;
+    e.preventDefault();
+    var p = mousePos(e);
+    var factor = Math.exp(-e.deltaY * 0.0012);
+    var oldScale = App.view.scale;
+    var fit = getFitScale();
+    var newScale = Math.max(fit * 0.55, Math.min(fit * 16, oldScale * factor));
+    var u = (p.x - App.view.offX) / oldScale;
+    var worldH = oldScale * worldAspect();
+    var v = (p.y - App.view.offY) / worldH;
+    App.view.scale = newScale;
+    App.view.offX = p.x - u * newScale;
+    App.view.offY = p.y - v * newScale * worldAspect();
+    requestRender();
+  }
+
+  /* ---------------- overrides / params / jobs ---------------- */
+  async function addOverride() {
+    if (!App.state) return;
+    var lon = parseFloat($('ovLon').value), lat = parseFloat($('ovLat').value);
+    if (!isFinite(lon) || !isFinite(lat)) { showToast('请输入有效经纬度', true); return; }
+    var body = {
+      project: App.state.name,
+      override: {
+        lon: lon, lat: lat,
+        radius_deg: parseFloat($('ovRadius').value) || 6,
+        temp_delta_c: parseFloat($('ovTemp').value) || 0,
+        precip_scale: parseFloat($('ovPscale').value) || 1,
+        soil_delta: parseFloat($('ovSoil').value) || 0,
+        climate_code: $('ovClass').value || null,
+        label: $('ovLabel').value || '手动气候覆写',
+        note: $('ovLabel').value || ''
+      }
+    };
+    try {
+      var res = await post('/api/climate_overrides', body);
+      App.tileImgs.clear();
+      applyState(res.state, { fit: false });
+      if (App.state.has_climate) fetchStreamlines();
+      requestRender();
+      showToast('覆写已写入 climate_overrides.json，并已叠加到气候呈现');
+    } catch (e) { showToast('覆写失败：' + e.message, true); }
+  }
+  async function deleteOverride(id) {
+    if (!App.state) return;
+    try {
+      var res = await post('/api/climate_overrides/delete', { project: App.state.name, id: id });
+      App.tileImgs.clear();
+      applyState(res.state, { fit: false });
+      requestRender();
+      showToast('已删除覆写');
+    } catch (e) { showToast('删除覆写失败：' + e.message, true); }
+  }
+  async function saveParams() {
+    if (!App.state) return;
+    var pp = {};
+    var els = document.querySelectorAll('#planetParams [data-pp]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var key = el.getAttribute('data-pp');
+      if (el.type === 'checkbox') pp[key] = el.checked;
+      else pp[key] = parseFloat(el.value);
+    }
+    try {
+      var res = await post('/api/project/params', { project: App.state.name, planet_params: pp });
+      applyState(res.state, { fit: false });
+      showToast('行星参数已写入 project.json（下次重算生效）');
+    } catch (e) { showToast('保存行星参数失败：' + e.message, true); }
+  }
+  function showProgress(show, pct, stage, log) {
+    var ov = $('progressOverlay');
+    if (!show) { ov.classList.add('hidden'); return; }
+    ov.classList.remove('hidden');
+    if (stage !== undefined) $('progressStage').textContent = stage;
+    if (pct !== undefined) $('progressBar').style.width = Math.max(0, Math.min(100, pct)) + '%';
+    if (log !== undefined) $('progressLog').textContent = log || '';
+  }
+  async function recompute() {
+    if (!App.state) return;
+    if (App.jobPoll) { showToast('已有重算任务正在进行…'); return; }
+    try {
+      var res = await post('/api/climate/recompute', { project: App.state.name });
+      showProgress(true, 2, '启动 uuz 物理引擎调度…', '');
+      App.jobPoll = setInterval(function () { pollJob(res.job_id); }, 220);
+      pollJob(res.job_id);
+    } catch (e) { showToast('启动重算失败：' + e.message, true); }
+  }
+  async function pollJob(jobId) {
+    try {
+      var j = await api('/api/climate/job?id=' + enc(jobId));
+      var lastLog = (j.logs && j.logs.length) ? j.logs[j.logs.length - 1].msg : '';
+      showProgress(true, j.percent, j.stage, lastLog);
+      if (j.status === 'done') {
+        clearInterval(App.jobPoll); App.jobPoll = null;
+        await refreshState(true);
+        App.layer = 'climate';
+        App.legendCollapsed = false;
+        syncLayerButtons();
+        App.showOcean = true;
+        syncOceanCheckboxes();
+        await fetchStreamlines();
+        App.tileImgs.clear();
+        requestRender();
+        showProgress(false);
+        var r = j.result || {};
+        showToast('重算完成：MAT ' + fmt(r.MAT_land_mean_c, 1) + '°C · MAP ' + fmt(r.MAP_land_mean_mm, 0) +
+          ' mm · 复盖 ' + (r.override_applied || 0) + ' 条 · 流线 ' + (r.streamline_count || 0) + ' 条');
+      } else if (j.status === 'error') {
+        clearInterval(App.jobPoll); App.jobPoll = null;
+        showProgress(false);
+        showToast('重算失败：' + (j.error || '未知错误'), true);
+      }
+    } catch (e) {
+      clearInterval(App.jobPoll); App.jobPoll = null;
+      showProgress(false);
+      showToast('任务查询失败：' + e.message, true);
+    }
+  }
+  async function regenerateGallery(kind) {
+    if (!App.state || App.galleryBusy) return;
+    App.galleryBusy = true;
+    var btn = kind === 'all' ? $('btnRegenAll') : null;
+    if (btn) { btn.disabled = true; btn.textContent = '生成中…'; }
+    showToast('正在按最新地形与河网重生成图册/海报…');
+    try {
+      var res = await post('/api/gallery/regenerate', { project: App.state.name, kind: kind });
+      await refreshState(true);
+      App.galleryBusy = false;
+      renderGallery();
+      if (res.errors && res.errors.length) {
+        showToast('部分图件未生成：' + res.errors.map(function (e) { return e.kind + ': ' + e.error; }).join('；'), true);
+      } else {
+        showToast('图册与海报已按最新地形河网重生成');
+      }
+    } catch (e) {
+      App.galleryBusy = false;
+      showToast('图册重生成失败：' + e.message, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '⟳ 全部重生成'; }
+      if (App.state) renderGallery();
+    }
+  }
+
+  /* ---------------- modals ---------------- */
+  function openModal(id) { $(id).classList.add('open'); }
+  function closeModal(id) { $(id).classList.remove('open'); }
+
+  async function createProject() {
+    var name = $('newName').value.trim() || 'new_world';
+    var width = parseInt($('newW').value, 10), height = parseInt($('newH').value, 10);
+    if (!(width >= 16 && height >= 16)) { showToast('网格宽高至少 16×16', true); return; }
+    var body = {
+      name: name, width: width, height: height,
+      mode: App.newMode,
+      seed: parseInt($('newSeed').value, 10) || 1,
+      sea_level_m: parseFloat($('newSea').value) || 0,
+      auto_rivers: $('newAutoRivers').checked
+    };
+    var ew = parseInt($('newEW').value, 10), eh = parseInt($('newEH').value, 10);
+    if (ew > 0) body.engine_width = ew;
+    if (eh > 0) body.engine_height = eh;
+    try {
+      var res = await post('/api/projects', body);
+      closeModal('modalNew');
+      await loadProjects(res.project);
+      showToast('已创建工程 ' + res.project + '（' + res.state.width + '×' + res.state.height + '）');
+    } catch (e) { showToast('新建失败：' + e.message, true); }
+  }
+  async function submitImportDem() {
+    var file = $('demFile').files && $('demFile').files[0];
+    if (!file) { showToast('请选择 DEM 文件', true); return; }
+    try {
+      showToast('正在读取并导入 DEM…');
+      var b64 = await readFileAsBase64(file);
+      var body = {
+        filename: file.name,
+        data_base64: b64,
+        sea_level_m: parseFloat($('demSea').value) || 0,
+        min_m: parseFloat($('demMin').value),
+        max_m: parseFloat($('demMax').value)
+      };
+      var nm = $('demName').value.trim();
+      if (nm) body.name = nm;
+      var w = parseInt($('demW').value, 10), h = parseInt($('demH').value, 10);
+      if (w > 0) body.width = w;
+      if (h > 0) body.height = h;
+      if ($('demMeters').checked) body.assume_meters = true;
+      var res = await post('/api/import/dem', body);
+      closeModal('modalImportDem');
+      await loadProjects(res.project);
+      showToast('已导入外部 DEM 并创建工程 ' + res.project + '（' + res.width + '×' + res.height + '）');
+    } catch (e) { showToast('导入 DEM 失败：' + e.message, true); }
+  }
+  async function submitImportAzgaar() {
+    var file = $('azFile').files && $('azFile').files[0];
+    if (!file) { showToast('请选择 JSON / GeoJSON 文件', true); return; }
+    try {
+      showToast('正在解析 Azgaar / GeoJSON…');
+      var raw = await readFileAsBase64(file);
+      var body = { data_base64: raw };
+      if ($('azIntoCurrent').checked && App.state) body.project = App.state.name;
+      else {
+        var nm = $('azName').value.trim();
+        if (nm) body.name = nm;
+        var w = parseInt($('azW').value, 10);
+        if (w > 0) body.width = w;
+      }
+      var res = await post('/api/import/azgaar', body);
+      closeModal('modalImportAzgaar');
+      if (body.project) {
+        await refreshState(true);
+        await reloadRivers();
+        showToast('GeoJSON 河流/湖泊已导入当前工程');
+      } else {
+        await loadProjects(res.project);
+        showToast('已导入 Azgaar/GeoJSON 并创建工程 ' + res.project);
+      }
+    } catch (e) { showToast('导入 Azgaar/GeoJSON 失败：' + e.message, true); }
+  }
+
+  /* ---------------- bind events ---------------- */
+  function bindEvents() {
+    var canvas = $('map');
+    canvas.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', function (e) {
+      if (App.drag) onMouseMove(e);
+      else if (e.target === canvas) onMouseMove(e);
+    });
+    window.addEventListener('mouseup', onMouseUp);
+    canvas.addEventListener('mouseleave', onMouseLeave);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    canvas.addEventListener('dblclick', function (e) {
+      if (!App.state) return;
+      var p = mousePos(e);
+      var ll = screenToLonLat(p.x, p.y);
+      if (App.mode === 'browse' && insideWorld(p.x, p.y)) {
+        // zoom in around click
+        var fit = getFitScale();
+        var ns = Math.min(fit * 16, App.view.scale * 1.7);
+        var aspect = worldAspect();
+        var u = (p.x - App.view.offX) / App.view.scale;
+        var v = (p.y - App.view.offY) / (App.view.scale * aspect);
+        App.view.scale = ns;
+        App.view.offX = p.x - u * ns;
+        App.view.offY = p.y - v * ns * aspect;
+        requestRender();
+      }
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.getAttribute('data-mode')); });
+    });
+    document.querySelectorAll('#layerButtons button').forEach(function (b) {
+      b.addEventListener('click', function () { setLayer(b.getAttribute('data-layer')); });
+    });
+    document.querySelectorAll('#layerPill button[data-layer]').forEach(function (b) {
+      b.addEventListener('click', function () { setLayer(b.getAttribute('data-layer')); });
+    });
+    $('showOcean').addEventListener('change', function () {
+      if (this.checked && !(App.state && App.state.has_climate)) {
+        this.checked = false; showToast('请先重算气候与洋流，再显示 RK2 流线', true); return;
+      }
+      App.showOcean = this.checked;
+      syncOceanCheckboxes();
+      if (App.showOcean && App.state && App.state.has_climate) fetchStreamlines();
+      requestRender();
+    });
+    $('showOceanPill').addEventListener('change', function () {
+      if (this.checked && !(App.state && App.state.has_climate)) {
+        this.checked = false; showToast('请先重算气候与洋流，再显示 RK2 流线', true); return;
+      }
+      App.showOcean = this.checked;
+      syncOceanCheckboxes();
+      if (App.showOcean && App.state && App.state.has_climate) fetchStreamlines();
+      requestRender();
+    });
+    $('showRivers').addEventListener('change', function () { App.showRivers = this.checked; requestRender(); });
+
+    $('zoomIn').addEventListener('click', function () {
+      if (!App.state) return;
+      var fit = getFitScale();
+      var ns = Math.min(fit * 16, App.view.scale * 1.3);
+      var cx = App.canvasSize.w / 2, cy = App.canvasSize.h / 2;
+      var u = (cx - App.view.offX) / App.view.scale;
+      var v = (cy - App.view.offY) / (App.view.scale * worldAspect());
+      App.view.scale = ns;
+      App.view.offX = cx - u * ns;
+      App.view.offY = cy - v * ns * worldAspect();
+      requestRender();
+    });
+    $('zoomOut').addEventListener('click', function () {
+      if (!App.state) return;
+      var fit = getFitScale();
+      var ns = Math.max(fit * 0.55, App.view.scale / 1.3);
+      var cx = App.canvasSize.w / 2, cy = App.canvasSize.h / 2;
+      var u = (cx - App.view.offX) / App.view.scale;
+      var v = (cy - App.view.offY) / (App.view.scale * worldAspect());
+      App.view.scale = ns;
+      App.view.offX = cx - u * ns;
+      App.view.offY = cy - v * ns * worldAspect();
+      requestRender();
+    });
+    $('zoomFit').addEventListener('click', fitView);
+
+    // terrain controls
+    document.querySelectorAll('#brushButtons button').forEach(function (b) {
+      b.addEventListener('click', function () { setBrush(b.getAttribute('data-brush')); });
+    });
+    $('brushSize').addEventListener('input', function () {
+      App.brushRadius = parseInt(this.value, 10) || 36;
+      $('brushSizeVal').textContent = App.brushRadius + ' px';
+      requestRender();
+    });
+    $('brushStrength').addEventListener('input', function () {
+      App.brushStrength = (parseInt(this.value, 10) || 55) / 100;
+      $('brushStrVal').textContent = App.brushStrength.toFixed(2);
+    });
+    $('btnUndo').addEventListener('click', undoTerrain);
+    $('btnOrogeny').addEventListener('click', doOrogeny);
+    $('btnDiffusion').addEventListener('click', async function () {
+      try {
+        var res = await post('/api/terrain/diffusion', { project: App.state ? App.state.name : '' });
+        showToast(res.message || '插件状态已更新');
+      } catch (e) { showToast('插件请求失败：' + e.message, true); }
+    });
+    window.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && App.mode === 'terrain') {
+        e.preventDefault();
+        undoTerrain();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveProject();
+      } else if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-overlay.open').forEach(function (m) { m.classList.remove('open'); });
+        if (App.drag) { App.drag = null; updateCursor(); requestRender(); }
+      }
+    });
+
+    // river controls
+    document.querySelectorAll('#riverActions button').forEach(function (b) {
+      b.addEventListener('click', function () { setRiverAction(b.getAttribute('data-act')); });
+    });
+    $('showNodes').addEventListener('change', function () {
+      App.showNodes = this.checked;
+      requestRender();
+    });
+    document.querySelectorAll('#tierButtons button').forEach(function (b) {
+      b.addEventListener('click', function () { setTier(Number(b.getAttribute('data-tier'))); });
+    });
+    $('riverWidth').addEventListener('input', function () {
+      App.widthScale = (parseInt(this.value, 10) || 100) / 100;
+      $('riverWidthVal').textContent = App.widthScale.toFixed(2) + '×';
+      renderWidthPreview();
+      renderLegend();
+      requestRender();
+    });
+    $('eraserSize').addEventListener('input', function () {
+      App.eraserRadius = parseInt(this.value, 10) || 14;
+      $('eraserSizeVal').textContent = App.eraserRadius + ' px';
+      requestRender();
+    });
+    $('btnRiverSave').addEventListener('click', async function () {
+      if (!App.state) return;
+      try {
+        var res = await post('/api/rivers/save', { project: App.state.name, rivers: App.rivers });
+        applyState(res.state, { fit: false });
+        showToast('河道已写入 rivers.geojson 并完成 Contract 打包');
+      } catch (e) { showToast('保存河道失败：' + e.message, true); }
+    });
+    $('btnRiverReload').addEventListener('click', reloadRivers);
+    $('btnClearAuto').addEventListener('click', async function () {
+      if (!App.state) return;
+      try {
+        var res = await post('/api/rivers/clear_auto', { project: App.state.name });
+        await reloadRivers();
+        showToast('已清空自动 D8 河 ' + res.removed + ' 条，保留手绘河 ' + res.remaining + ' 条');
+      } catch (e) { showToast('清空自动河失败：' + e.message, true); }
+    });
+    $('btnDeleteRiver').addEventListener('click', async function () {
+      if (!App.state) return;
+      if (!App.selectedRiverId) { showToast('请先在河网列表或地图上选中一条河', true); return; }
+      try {
+        var rid = App.selectedRiverId;
+        await post('/api/rivers/delete', { project: App.state.name, river_id: rid });
+        App.selectedRiverId = null;
+        await reloadRivers();
+        showToast('已删除选中河道 ' + rid);
+      } catch (e) { showToast('删除失败：' + e.message, true); }
+    });
+
+    // top bar
+    $('projectSelect').addEventListener('change', function () {
+      if (this.value && (!App.state || this.value !== App.state.name)) {
+        loadState(this.value, { fit: true }).catch(function (e) { showToast(e.message, true); });
+      }
+    });
+    $('btnNew').addEventListener('click', function () { openModal('modalNew'); });
+    $('btnImportDem').addEventListener('click', function () { openModal('modalImportDem'); });
+    $('btnImportAzgaar').addEventListener('click', function () { openModal('modalImportAzgaar'); });
+    $('btnSave').addEventListener('click', saveProject);
+    $('btnExportProj').addEventListener('click', function () {
+      if (!App.state) return;
+      window.open('/api/project/export?project=' + enc(App.state.name), '_blank');
+    });
+    $('btnGallery').addEventListener('click', function () {
+      if (!App.state) return;
+      renderGallery();
+      openModal('modalGallery');
+    });
+    $('btnRecompute').addEventListener('click', recompute);
+    $('grossToggle').addEventListener('change', async function () {
+      if (!App.state) { this.checked = false; return; }
+      try {
+        var res = await post('/api/project/gross_extension', { project: App.state.name, enabled: this.checked });
+        App.state.gross_extension = res.gross_extension;
+        renderGross();
+      } catch (e) { showToast('切换世界观扩展包失败：' + e.message, true); }
+    });
+    $('btnSaveParams').addEventListener('click', saveParams);
+    $('btnAddOverride').addEventListener('click', addOverride);
+
+    // modals close
+    document.querySelectorAll('[data-close]').forEach(function (b) {
+      b.addEventListener('click', function () { closeModal(b.getAttribute('data-close')); });
+    });
+    document.querySelectorAll('.modal-overlay').forEach(function (ov) {
+      ov.addEventListener('mousedown', function (e) { if (e.target === ov) ov.classList.remove('open'); });
+    });
+    document.querySelectorAll('#newModeTabs .tab-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.newMode = b.getAttribute('data-newmode');
+        document.querySelectorAll('#newModeTabs .tab-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+        $('newHint').textContent = App.newMode === 'blank'
+          ? '空白海洋工程：全域初始 -4200 m，可在 [⛰ 地形雕刻] 中抬山造陆。'
+          : '程序造陆：周期经度分形噪声 + 山脊造山带，支持任意非 2:1 尺寸。';
+      });
+    });
+    $('btnCreateProject').addEventListener('click', createProject);
+    $('btnSubmitDem').addEventListener('click', submitImportDem);
+    $('btnSubmitAzgaar').addEventListener('click', submitImportAzgaar);
+
+    // gallery modal
+    $('btnRegenAll').addEventListener('click', function () { regenerateGallery('all'); });
+    $('btnTerrayExport').addEventListener('click', async function () {
+      if (!App.state) return;
+      try {
+        var res = await post('/api/terray/export', { project: App.state.name });
+        $('terrayExportInfo').textContent = res.path + ' · ' + res.size_bytes + ' B · 海洋 NoData ' + res.nodata;
+        window.open(res.download_url, '_blank');
+        showToast('已导出喂料 GeoTIFF（海洋 NoData 镂空）');
+      } catch (e) { showToast('导出 GeoTIFF 失败：' + e.message, true); }
+    });
+    $('btnTerrayIngest').addEventListener('click', async function () {
+      if (!App.state) return;
+      var file = $('terrayPng').files && $('terrayPng').files[0];
+      if (!file) { showToast('请选择 Terray 正射 PNG 文件', true); return; }
+      try {
+        showToast('正在从 Terray 正射 PNG 回烘瓦片…');
+        var b64 = await readFileAsBase64(file);
+        var res = await post('/api/terray/ingest', { project: App.state.name, filename: file.name, data_base64: b64 });
+        App.tileImgs.clear();
+        applyState(res.state, { fit: false });
+        $('terrayIngestInfo').textContent = '已回烘 ' + res.tile_count + ' 张瓦片 · ' + res.width + '×' + res.height;
+        showToast('Terray 正射已回烘 ' + res.tile_count + ' 张瓦片');
+      } catch (e) { showToast('回烘 Terray 正射失败：' + e.message, true); }
+    });
+  }
+  async function saveProject() {
+    if (!App.state) return;
+    try {
+      var res = await post('/api/project/save', { project: App.state.name });
+      applyState(res.state, { fit: false });
+      showToast('工程已保存并打包 Contract v1.0 标准文件');
+    } catch (e) { showToast('保存失败：' + e.message, true); }
+  }
+
+  /* ---------------- init ---------------- */
+  async function init() {
+    bindEvents();
+    resizeCanvas();
+    window.addEventListener('resize', function () {
+      resizeCanvas();
+      if (App.state && !App.view.fitted) fitView();
+    });
+    // ensure default modes / labels
+    setMode('browse');
+    setRiverAction('free');
+    setBrush('raise');
+    setTier(1);
+    renderWidthPreview();
+    try {
+      await loadProjects();
+    } catch (e) {
+      showToast('初始化失败：' + e.message, true);
+    }
+    window.__geoDebug = {
+      getApp: function () { return App; },
+      getState: function () { return App.state; },
+      getCounts: function () { return Object.assign({}, App.debug); },
+      getView: function () { return Object.assign({}, App.view, { W: App.state ? App.state.width : 0, H: App.state ? App.state.height : 0 }); },
+      screenOfLonLat: lonLatToScreen,
+      lonLatOfScreen: screenToLonLat,
+      setMode: setMode,
+      setLayer: setLayer,
+      setRiverAction: setRiverAction,
+      setTier: setTier,
+      fitView: fitView,
+      refreshState: refreshState,
+      getRivers: function () { return App.rivers; },
+      openGallery: function () { renderGallery(); openModal('modalGallery'); },
+      closeModals: function () { document.querySelectorAll('.modal-overlay.open').forEach(function (m) { m.classList.remove('open'); }); },
+      setHoverForTest: async function (lon, lat) {
+        var p = lonLatToScreen(lon, lat);
+        App.pointer.inside = true;
+        App.pointer.x = p.x; App.pointer.y = p.y;
+        await doHover(p.x, p.y);
+        return { x: p.x, y: p.y };
+      }
+    };
+  }
+
+  window.addEventListener('DOMContentLoaded', init);
+})();
