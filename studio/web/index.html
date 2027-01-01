@@ -66,28 +66,41 @@
           </div>
           <label class="check-row"><input type="checkbox" id="showOcean"><span>显示洋流流线（零上陆 RK2）</span></label>
           <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
+          <label class="check-row"><input type="checkbox" id="showHuman"><span>人文叠加（农田 / 城镇 / 道路）</span></label>
           <div class="hint" id="layerHint">左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
         </div>
         <div class="card webgl-card" id="webglCard">
           <h3>实时卫星光照 <span class="badge b-pro">WebGL2</span></h3>
           <div class="hint" id="webglStatus">未启用：点击 [实时卫星 (WebGL2)] 进入 Hex-Tiling + Height-Blend 实时着色。</div>
           <div class="field-row">
-            <label>太阳方位角 <b id="sunAzimuthVal">205°</b></label>
-            <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="205">
+            <label>太阳方位角 <b id="sunAzimuthVal">315°</b></label>
+            <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="315">
           </div>
           <div class="field-row">
-            <label>太阳高度角 <b id="sunElevVal">38°</b></label>
-            <input type="range" id="sunElev" min="8" max="75" step="1" value="38">
+            <label>太阳高度角 <b id="sunElevVal">20°</b></label>
+            <input type="range" id="sunElev" min="8" max="75" step="1" value="20">
           </div>
           <div class="field-row">
             <label>起伏夸张倍率 <b id="reliefScaleVal">1.40×</b></label>
             <input type="range" id="reliefScale" min="0.5" max="4.0" step="0.05" value="1.4">
           </div>
           <div class="field-row">
+            <label>长投影强度 <b id="shadowStrengthVal">1.00×</b></label>
+            <input type="range" id="shadowStrength" min="0" max="1.5" step="0.05" value="1.0">
+          </div>
+          <div class="field-row">
+            <label>宏观起伏对比 <b id="macroContrastVal">1.00×</b></label>
+            <input type="range" id="macroContrast" min="0.4" max="2.0" step="0.05" value="1.0">
+          </div>
+          <div class="field-row">
             <label>材质平铺密度 <b id="tileDensityVal">1.00×</b></label>
             <input type="range" id="tileDensity" min="0.5" max="4.0" step="0.05" value="1.0">
           </div>
-          <div class="hint" id="webglMeta">RG8 16 位高程 · RGBA 气候/坡度权重 · 6 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
+          <div class="btn-row">
+            <button id="btnHumanGenerate">按适宜度生成测试农田 / 城镇</button>
+          </div>
+          <div class="hint" id="humanStatus">人文叠加默认关闭：关闭时保持 100% 纯自然地理；开启后在河谷平原融合农田并叠加矢量城镇/土路 LOD。</div>
+          <div class="hint" id="webglMeta">RG8 16 位高程 · RGBA 气候/坡度权重 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
         </div>
         <div class="card">
           <h3>当前工程</h3>
@@ -193,6 +206,7 @@
         <button data-layer="webgl">实时卫星</button>
         <span class="sep"></span>
         <label class="inline-check"><input type="checkbox" id="showOceanPill"><span>洋流</span></label>
+        <label class="inline-check"><input type="checkbox" id="showHumanPill"><span>人文</span></label>
       </div>
       <div id="zoomControls">
         <button id="zoomIn" title="放大">＋</button>

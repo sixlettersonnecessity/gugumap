@@ -502,6 +502,9 @@ class Handler(BaseHTTPRequestHandler):
                 "climate_fallback": meta.get("climate_fallback"),
                 "height_url": "/api/webgl/height?" + qs,
                 "weights_url": "/api/webgl/weights?" + qs,
+                "human_url": "/api/webgl/human_landuse?" + qs + "&h=" + str(meta.get("human_stamp", "")),
+                "human_stats": meta.get("human_stats") or {},
+                "human_vectors": meta.get("human_vectors") or {"towns": [], "roads": []},
                 "materials": materials,
                 "materials_attribution": mat_doc.get("attribution", ""),
                 "materials_license": mat_doc.get("license", ""),
@@ -514,6 +517,12 @@ class Handler(BaseHTTPRequestHandler):
                 meta = WT.build_project_textures(proj)
             target = meta["height_path"] if path.endswith("/height") else meta["weights_path"]
             self._send_file(target, "image/png")
+            return
+        if path == "/api/webgl/human_landuse":
+            proj = self._project_from_q()
+            with PROJECT_LOCK:
+                meta = WT.build_project_textures(proj)
+            self._send_file(meta["human_path"], "image/png")
             return
         if path == "/api/rivers":
             proj = self._project_from_q()
@@ -629,6 +638,21 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         body = self._read_json()
 
+        if path == "/api/webgl/human/generate":
+            proj = self._project_from_body(body)
+            try:
+                seed = int(body.get("seed") or 0)
+            except Exception:
+                seed = 0
+            with PROJECT_LOCK:
+                meta = WT.rebuild_human(proj, seed=seed)
+            self._send_json({
+                "ok": True,
+                "human_stats": meta.get("human_stats") or {},
+                "human_stamp": meta.get("human_stamp"),
+                "human_seed": meta.get("human_seed"),
+            })
+            return
         if path == "/api/projects":
             name = P.slug_project_name(body.get("name") or "new_world")
             width = int(body.get("width") or 1024)

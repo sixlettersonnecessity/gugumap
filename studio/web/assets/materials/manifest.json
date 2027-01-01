@@ -130,7 +130,28 @@
       ],
       "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
       "license": "CC BY 4.0"
+    },
+    {
+      "id": "farmland_patchwork",
+      "name": "前现代欧亚古镇不规则农田拼布",
+      "desc": "欧亚古镇小块不规则田垄：绿 / 黄 / 褐斑驳拼布（避免现代北美机械正方格）",
+      "albedo": "farmland_patchwork_albedo.png",
+      "micro_height": "farmland_patchwork_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 12,
+        "lon": 12.3,
+        "lat": 43.0
+      },
+      "mean_rgb": [
+        75.8,
+        88.5,
+        55.6
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
     }
   ],
-  "total_bytes": 4968317
+  "total_bytes": 5972480
 }

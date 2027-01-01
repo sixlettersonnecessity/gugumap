@@ -1,6 +1,6 @@
 # 微材质来源与署名（SOURCES）
 
-本目录的 6 组无缝微材质（每组 albedo + micro_height，512×512）来源于：
+本目录的 7 组无缝微材质（每组 albedo + micro_height，512×512）来源于：
 
 **Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)**
 
@@ -14,7 +14,7 @@
 
 - 从上述 WMTS 下载 3×3 瓦片拼接后，裁切 512×512 区域；
 - 经半幅 offset 平移 + 非对称余弦羽化混合与对比度恢复，生成首尾零接缝、无镜像对称的可平铺纹理；
-- 按材质用途做亮度/饱和度/色温分级（雪与洋底为专项着色；积雪对卫星源做重度平滑并叠加各向同性周期风雪纹，避免冰川蓝冰条纹）；
+- 按材质用途做亮度/饱和度/色温分级（雪与洋底为专项着色；积雪对卫星源做重度平滑并叠加各向同性周期风雪纹，避免冰川蓝冰条纹）；农田拼布取自意大利翁布里亚真实卫星小块不规则田垄，叠加轻度冷暖色斑与田块尺度微高度；
 - micro_height 由真实卫星影像亮度的中尺度细节派生，并叠加整数波数的各向同性周期纹理（首尾严格无缝），供 WebGL2 Height-Blend 与微法线使用。
 
 ## 材质清单
@@ -27,6 +27,7 @@
 | rock_alpine | 高山花岗岩峭壁 / 深凉灰褐碎石 | (7.7°, 46.0°) | 12 | rock_alpine_albedo.png | rock_alpine_micro_height.png |
 | snow_ice | 洁白积雪 / 微风雪纹 | (-73.5°, -49.5°) | 11 | snow_ice_albedo.png | snow_ice_micro_height.png |
 | ocean_bed | 深海沉积 / 玄武岩洋底微纹 | (-78.5°, 25.0°) | 11 | ocean_bed_albedo.png | ocean_bed_micro_height.png |
+| farmland_patchwork | 前现代欧亚古镇不规则农田拼布 | (12.3°, 43.0°) | 12 | farmland_patchwork_albedo.png | farmland_patchwork_micro_height.png |
 
 ## 手动素材兜底
 

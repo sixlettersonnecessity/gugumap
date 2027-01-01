@@ -23,11 +23,14 @@
     eraserRadius: 14,
     showOcean: false,
     showRivers: true,
+    showHuman: false,
     showNodes: false,
     view: { scale: 1000, offX: 0, offY: 0, fitted: false },
     canvasSize: { w: 900, h: 700, dpr: 1 },
     rivers: { type: 'FeatureCollection', features: [] },
     streamlines: { type: 'FeatureCollection', features: [] },
+    humanVectors: { towns: [], roads: [] },
+    humanStats: null,
     selectedRiverId: null,
     hover: { active: false, lon: 0, lat: 0, data: null },
     pointer: { x: 0, y: 0, inside: false },
@@ -37,7 +40,7 @@
     terrainLastDab: null,
     tileImgs: new Map(),
     renderQueued: false,
-    webglParams: { sunAzimuth: 205, sunElev: 38, relief: 1.4, tileDensity: 1.0 },
+    webglParams: { sunAzimuth: 315, sunElev: 20, relief: 1.4, tileDensity: 1.0, shadowStrength: 1.0, macroContrast: 1.0, humanOverlay: 0 },
     glCtrl: null,
     webglRaf: 0,
     webglStatusAt: 0,
@@ -304,6 +307,125 @@
     }
     ctx.restore();
   }
+  function _hashStr(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function _rand01(seed) {
+    var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  function drawHumanVectors(ctx) {
+    if (!App.showHuman || !App.state) return;
+    var hv = App.humanVectors || {};
+    var towns = hv.towns || [];
+    var roads = hv.roads || [];
+    if (!towns.length && !roads.length) return;
+    var s = App.view.scale;
+    var fit = getFitScale();
+    var zoom = fit > 1e-6 ? s / fit : 1;
+    var near = zoom >= 11.95;
+    var pxPerCell = (App.state && App.state.width) ? (s / App.state.width) : (s / 1024);
+    var worldH = s * worldAspect();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(App.view.offX, App.view.offY, s, worldH);
+    ctx.clip();
+    var nearRoads = near && roads.length;
+    if (nearRoads) {
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      for (var r = 0; r < roads.length; r++) {
+        var coords = (roads[r] && roads[r].coords) || [];
+        if (coords.length < 2) continue;
+        var pts = [];
+        for (var ci = 0; ci < coords.length; ci++) pts.push(lonLatToScreen(coords[ci][0], coords[ci][1]));
+        var lw = Math.max(2.0, Math.min(5.0, 1.3 + zoom * 0.13));
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (var pi = 1; pi < pts.length - 1; pi++) {
+          var mx = (pts[pi].x + pts[pi + 1].x) * 0.5;
+          var my = (pts[pi].y + pts[pi + 1].y) * 0.5;
+          ctx.quadraticCurveTo(pts[pi].x, pts[pi].y, mx, my);
+        }
+        ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+        ctx.strokeStyle = 'rgba(52, 42, 32, 0.42)';
+        ctx.lineWidth = lw + 1.8;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(205, 180, 138, 0.72)';
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+    }
+    var palette = ['#a55d43', '#96553d', '#746e66', '#67625c', '#b18560', '#8c5b48'];
+    for (var t = 0; t < towns.length; t++) {
+      var tw = towns[t];
+      var p = lonLatToScreen(tw.lon, tw.lat);
+      if (p.x < App.view.offX - 48 || p.x > App.view.offX + s + 48 ||
+          p.y < App.view.offY - 48 || p.y > App.view.offY + worldH + 48) continue;
+      if (!near) {
+        var dr = Math.max(2.2, Math.min(4.4, 1.6 + (tw.radius_cells || 1) * 0.9));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, dr + 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 246, 228, 0.84)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, dr, 0, Math.PI * 2);
+        ctx.fillStyle = '#8f4d36';
+        ctx.fill();
+        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = 'rgba(40, 28, 20, .76)';
+        ctx.stroke();
+      } else {
+        var rad = Math.max(6.0, Math.min(52.0, (tw.radius_cells || 1) * pxPerCell * 0.95));
+        var seed = _hashStr(tw.id + '|' + tw.name);
+        var nBlocks = 7 + (Math.floor((tw.radius_cells || 1) * 5) % 8);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, rad * 1.14, rad * 0.92, (t % 5) * 0.37, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(118, 96, 76, 0.18)';
+        ctx.fill();
+        for (var b = 0; b < nBlocks; b++) {
+          var a1 = _rand01(seed + b * 7.13) * Math.PI * 2;
+          var rr = Math.sqrt(_rand01(seed + 17 + b * 3.7)) * rad * 0.84;
+          var bx = p.x + Math.cos(a1) * rr;
+          var by = p.y + Math.sin(a1) * rr * 0.78;
+          var bw = Math.max(2.4, rad * (0.19 + 0.22 * _rand01(seed + 31 + b * 1.9)));
+          var bh = Math.max(1.8, bw * (0.48 + 0.34 * _rand01(seed + 43 + b * 2.3)));
+          var rot = _rand01(seed + 53 + b * 4.1) * Math.PI;
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(rot);
+          ctx.fillStyle = palette[Math.floor(_rand01(seed + 61 + b * 2.7) * palette.length)];
+          ctx.globalAlpha = 0.78;
+          ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = 'rgba(38, 27, 20, 0.62)';
+          ctx.lineWidth = 0.9;
+          ctx.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
+          ctx.restore();
+        }
+      }
+      ctx.save();
+      ctx.font = (near ? '600 12px' : '12px') + ' "Segoe UI", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      var nrad = Math.max(6.0, Math.min(52.0, (tw.radius_cells || 1) * pxPerCell * 0.95));
+      var lx = p.x + (near ? (nrad + 8) : 7);
+      var ly = p.y - (near ? 2 : 8);
+      ctx.lineWidth = 3.0;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.strokeText(tw.name, lx, ly);
+      ctx.fillStyle = near ? 'rgba(48, 35, 25, 0.94)' : 'rgba(56, 40, 28, 0.96)';
+      ctx.fillText(tw.name, lx, ly);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
   function drawRiverNodes(ctx) {
     if (App.mode !== 'river' || !App.showNodes) return;
     var feats = (App.rivers && App.rivers.features) || [];
@@ -476,6 +598,7 @@
     if (webglMode) drawGraticule(ctx);
     if (App.showOcean) drawStreamlines(ctx);
     if (App.showRivers) drawRivers(ctx);
+    if (App.showHuman) drawHumanVectors(ctx);
     drawRiverNodes(ctx);
     drawDragPreview(ctx);
     drawBrushCursor(ctx);
@@ -554,9 +677,23 @@
       body += '<div class="lgRow"><span class="sw" style="background:#c79a5b"></span><span class="lgName">干旱草原 / 砂砾（steppe_arid）</span></div>';
       body += '<div class="lgRow"><span class="sw" style="background:#6d7478"></span><span class="lgName">高山花岗岩（rock_alpine）</span></div>';
       body += '<div class="lgRow"><span class="sw" style="background:#f4f8fb"></span><span class="lgName">积雪 / 风雪纹（snow_ice）</span></div>';
+      if (App.showHuman) {
+        body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（farmland_patchwork · 仅适宜河谷）</span></div>';
+      }
       body += '<div class="lgDesc">太阳方位角 ' + Math.round(App.webglParams.sunAzimuth) + '° · 高度角 ' +
         Math.round(App.webglParams.sunElev) + '° · 起伏 ' + Number(App.webglParams.relief).toFixed(2) +
+        '× · 长投影 ' + Number(App.webglParams.shadowStrength).toFixed(2) +
+        '× · 宏观对比 ' + Number(App.webglParams.macroContrast).toFixed(2) +
         '× · 平铺密度 ' + Number(App.webglParams.tileDensity).toFixed(2) + '×</div>';
+      if (App.showHuman) {
+        var hs = App.humanStats;
+        body += '<div class="lgDesc" style="color:#f0cf9b">人文叠加：' +
+          (hs ? ('耕地占陆地 ' + ((hs.farm_fraction_of_land || 0) * 100).toFixed(1) + '% · 城镇 ' +
+            (hs.towns || 0) + ' 座 / 土路 ' + (hs.roads || 0) + ' 条 · 高海拔误铺 ' +
+            ((hs.high_altitude_human_pixels !== undefined) ? hs.high_altitude_human_pixels : (hs.high_altitude_farm_pixels || 0)) +
+            ' 像素（仅在低地河谷融合，雪山/峭壁零误铺）')
+            : '加载人文掩膜…') + '</div>';
+      }
       if (wi && wi.ready) {
         body += '<div class="lgDesc" style="color:#9bdcf7">' +
           (wi.climate_fallback ? '当前工程未重算气候：湿润/温度权重由纬度、高程、河谷回退生成；重算后自动切换真实气候带与雨影。'
@@ -811,6 +948,79 @@
     $('showOceanPill').checked = App.showOcean;
     renderLegend();
   }
+  function syncHumanCheckboxes() {
+    if ($('showHuman')) $('showHuman').checked = App.showHuman;
+    if ($('showHumanPill')) $('showHumanPill').checked = App.showHuman;
+    renderLegend();
+  }
+  function renderHumanStatus() {
+    var el = $('humanStatus');
+    if (!el) return;
+    if (!App.showHuman) {
+      el.textContent = '人文叠加已关闭：保持 100% 纯自然地理。开启后仅在平坦湿润的河谷冲积平原融合农田，并叠加矢量城镇/土路 LOD。';
+      return;
+    }
+    var hs = App.humanStats;
+    if (!hs) {
+      el.textContent = '人文叠加已开启：正在加载人文掩膜与城镇/道路矢量…';
+      return;
+    }
+    var badPx = (hs.high_altitude_human_pixels !== undefined) ? hs.high_altitude_human_pixels : (hs.high_altitude_farm_pixels || 0);
+    el.textContent = '人文叠加已开启：耕地占陆地 ' + ((hs.farm_fraction_of_land || 0) * 100).toFixed(1) +
+      '% · 城镇占陆地 ' + ((hs.town_fraction_of_land || 0) * 100).toFixed(1) +
+      '% · 城镇 ' + (hs.towns || 0) + ' 座 / 土路 ' + (hs.roads || 0) + ' 条 · 高海拔误铺 ' +
+      badPx + ' 像素';
+  }
+  async function loadHumanVectors() {
+    if (!App.state) return;
+    try {
+      var man = await api('/api/webgl/manifest?project=' + enc(App.state.name) + '&_=' + Date.now());
+      App.humanStats = man.human_stats || null;
+      App.humanVectors = man.human_vectors || { towns: [], roads: [] };
+      renderHumanStatus();
+      requestRender();
+    } catch (e) { /* manifest optional until WebGL is ready */ }
+  }
+  function setHumanOverlay(on) {
+    App.showHuman = !!on;
+    App.webglParams.humanOverlay = App.showHuman ? 1 : 0;
+    if ($('showHuman')) $('showHuman').checked = App.showHuman;
+    if ($('showHumanPill')) $('showHumanPill').checked = App.showHuman;
+    if (App.layer === 'webgl') renderLegend();
+    renderHumanStatus();
+    syncWebglControls();
+    updateWebglStatus();
+    if (App.showHuman) loadHumanVectors();
+    requestRender();
+  }
+  async function generateHuman(seed) {
+    if (!App.state) return null;
+    if (App.layer !== 'webgl') setLayer('webgl');
+    var sd = (seed === undefined || seed === null) ? (Math.floor(Math.random() * 900) + 1) : Number(seed);
+    showToast('正在按适宜度生成测试农田 / 城镇…');
+    try {
+      var res = await post('/api/webgl/human/generate', { project: App.state.name, seed: sd });
+      App.humanStats = res.human_stats || App.humanStats;
+      if (!App.showHuman) {
+        App.showHuman = true;
+        App.webglParams.humanOverlay = 1;
+        if ($('showHuman')) $('showHuman').checked = true;
+        if ($('showHumanPill')) $('showHumanPill').checked = true;
+        if (App.layer === 'webgl') renderLegend();
+      }
+      renderHumanStatus();
+      if (App.glCtrl && App.glCtrl.reload) App.glCtrl.reload();
+      await loadHumanVectors();
+      var hs = App.humanStats || {};
+      showToast('人文层已生成：耕地占陆地 ' + ((hs.farm_fraction_of_land || 0) * 100).toFixed(1) +
+        '% · 城镇 ' + (hs.towns || 0) + ' 座 · 土路 ' + (hs.roads || 0) + ' 条');
+      requestRender();
+      return res;
+    } catch (e) {
+      showToast('人文层生成失败：' + e.message, true);
+      return null;
+    }
+  }
   function renderGallery() {
     var st = App.state;
     var grid = $('galleryGrid');
@@ -917,12 +1127,19 @@
     App.streamlines = { type: 'FeatureCollection', features: [] };
     App.layer = 'terrain';
     App.showOcean = false;
+    App.showHuman = false;
+    App.webglParams.humanOverlay = 0;
+    App.humanVectors = { towns: [], roads: [] };
+    App.humanStats = null;
     hideHover();
     App.tileImgs.clear();
     App.legendCollapsed = false;
     syncOceanCheckboxes();
+    if ($('showHuman')) $('showHuman').checked = false;
+    if ($('showHumanPill')) $('showHumanPill').checked = false;
     $('showRivers').checked = App.showRivers;
     applyState(st, opts || {});
+    renderHumanStatus();
     if (st.has_climate) fetchStreamlines();
     // default override form coords if none
   }
@@ -1041,7 +1258,15 @@
       if (ctrl && ctrl.error) showToast('WebGL2 着色器初始化失败：' + ctrl.error, true);
       return false;
     }
-    ctrl.onUpdate = function () { updateWebglStatus(); requestRender(); };
+    ctrl.onUpdate = function () {
+      if (ctrl.manifest) {
+        App.humanStats = ctrl.manifest.human_stats || App.humanStats;
+        App.humanVectors = ctrl.manifest.human_vectors || App.humanVectors;
+        renderHumanStatus();
+      }
+      updateWebglStatus();
+      requestRender();
+    };
     ctrl.onError = function (err) {
       showToast('实时卫星贴图加载失败：' + ((err && err.message) || err), true);
       updateWebglStatus();
@@ -1069,6 +1294,14 @@
       $('tileDensity').value = String(p.tileDensity);
       $('tileDensityVal').textContent = Number(p.tileDensity).toFixed(2) + '×';
     }
+    if ($('shadowStrength')) {
+      $('shadowStrength').value = String(p.shadowStrength);
+      $('shadowStrengthVal').textContent = Number(p.shadowStrength).toFixed(2) + '×';
+    }
+    if ($('macroContrast')) {
+      $('macroContrast').value = String(p.macroContrast);
+      $('macroContrastVal').textContent = Number(p.macroContrast).toFixed(2) + '×';
+    }
   }
   function setWebglParams(patch) {
     if (!patch) return Object.assign({}, App.webglParams);
@@ -1078,6 +1311,15 @@
     if (patch.relief !== undefined) p.relief = Math.max(0.5, Math.min(4.0, Number(patch.relief)));
     if (patch.reliefScale !== undefined) p.relief = Math.max(0.5, Math.min(4.0, Number(patch.reliefScale)));
     if (patch.tileDensity !== undefined) p.tileDensity = Math.max(0.5, Math.min(4.0, Number(patch.tileDensity)));
+    if (patch.shadowStrength !== undefined) p.shadowStrength = Math.max(0.0, Math.min(1.5, Number(patch.shadowStrength)));
+    if (patch.macroContrast !== undefined) p.macroContrast = Math.max(0.4, Math.min(2.0, Number(patch.macroContrast)));
+    if (patch.humanOverlay !== undefined) {
+      App.showHuman = !!Number(patch.humanOverlay);
+      p.humanOverlay = App.showHuman ? 1 : 0;
+      if ($('showHuman')) $('showHuman').checked = App.showHuman;
+      if ($('showHumanPill')) $('showHumanPill').checked = App.showHuman;
+      renderHumanStatus();
+    }
     syncWebglControls();
     if (App.layer === 'webgl') renderLegend();
     updateWebglStatus();
@@ -1105,7 +1347,7 @@
       el.classList.add('warn');
       el.classList.remove('good');
     } else if (info.loading) {
-      el.textContent = '正在加载 16 位 RG8 高程 / 气候权重 / 6 组无缝微材质…';
+      el.textContent = '正在加载 16 位 RG8 高程 / 气候权重 / 人文掩膜 / 7 组无缝微材质…';
       el.classList.remove('warn', 'good');
     } else if (info.ready) {
       el.textContent = '实时 ' + info.fps.toFixed(1) + ' FPS · ' + String(info.renderer || '').slice(0, 64) +
@@ -1116,7 +1358,8 @@
         meta.textContent = 'RG8 16 位 · 步长 ' + Number(info.height_step_m).toFixed(3) +
           ' m · 最大往返误差 ' + Number(info.max_roundtrip_error_m).toFixed(3) +
           ' m · 贴图 ' + info.texture_width + '×' + info.texture_height +
-          ' · ' + info.materials + ' 组微材质';
+          ' · ' + info.materials + ' 组微材质 · 长投影 12 步 · 人文城镇 ' +
+          ((info.human_stats && info.human_stats.towns) || 0) + ' 座';
       }
     } else {
       el.textContent = App.layer === 'webgl' ? '准备中…' : '待机（点击 [实时卫星 (WebGL2)] 启用）';
@@ -1879,6 +2122,15 @@
       requestRender();
     });
     $('showRivers').addEventListener('change', function () { App.showRivers = this.checked; requestRender(); });
+    if ($('showHuman')) {
+      $('showHuman').addEventListener('change', function () { setHumanOverlay(this.checked); });
+    }
+    if ($('showHumanPill')) {
+      $('showHumanPill').addEventListener('change', function () { setHumanOverlay(this.checked); });
+    }
+    if ($('btnHumanGenerate')) {
+      $('btnHumanGenerate').addEventListener('click', function () { generateHuman(); });
+    }
 
     $('zoomIn').addEventListener('click', function () {
       if (!App.state) return;
@@ -1911,7 +2163,9 @@
       ['sunAzimuth', 'sunAzimuth', 0, 360],
       ['sunElev', 'sunElev', 8, 75],
       ['reliefScale', 'relief', 0.5, 4.0],
-      ['tileDensity', 'tileDensity', 0.5, 4.0]
+      ['tileDensity', 'tileDensity', 0.5, 4.0],
+      ['shadowStrength', 'shadowStrength', 0.0, 1.5],
+      ['macroContrast', 'macroContrast', 0.4, 2.0]
     ];
     wgSliders.forEach(function (spec) {
       var el = $(spec[0]);
@@ -2118,6 +2372,7 @@
     renderWidthPreview();
     syncWebglControls();
     updateWebglStatus();
+    renderHumanStatus();
     try {
       await loadProjects();
     } catch (e) {
@@ -2140,6 +2395,12 @@
       getWebglParams: function () { return Object.assign({}, App.webglParams); },
       setWebglParams: setWebglParams,
       setSun: function (az, el) { return setWebglParams({ sunAzimuth: az, sunElev: el }); },
+      setHumanOverlay: setHumanOverlay,
+      generateHuman: generateHuman,
+      getHuman: function () {
+        return { show: App.showHuman, stats: App.humanStats, vectors: App.humanVectors };
+      },
+      getShadow: function () { return { strength: App.webglParams.shadowStrength, macroContrast: App.webglParams.macroContrast }; },
       getWebglController: function () { return App.glCtrl; },
       getOverlayCanvas: function () { return $('overlay2d'); },
       getGlCanvas: function () { return $('glTerrain'); },

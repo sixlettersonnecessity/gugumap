@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Prepare the 6 seamless micro-material sets for the WebGL2 realtime terrain.
+"""Prepare the 7 seamless micro-material sets for the WebGL2 realtime terrain.
 
 Source: EOX Sentinel-2 cloudless 2016 (WMTS layer s2cloudless_3857), released
 under CC BY 4.0, no API key required:
@@ -97,6 +97,15 @@ MATERIALS = [
         "kind": "ocean", "gain": 1.0, "gamma": 1.0, "sat": 1.0,
         "tint": (1.0, 1.0, 1.0), "lift": 0.0, "contrast": 1.0,
         "micro": "detail", "micro_gain": 1.0,
+    },
+    {
+        "id": "farmland_patchwork",
+        "name": "前现代欧亚古镇不规则农田拼布",
+        "desc": "欧亚古镇小块不规则田垄：绿 / 黄 / 褐斑驳拼布（避免现代北美机械正方格）",
+        "lon": 12.3, "lat": 43.0, "zoom": 12,
+        "kind": "farm", "gain": 1.18, "gamma": 0.96, "sat": 1.16,
+        "tint": (1.035, 1.01, 0.915), "lift": 0.012, "contrast": 1.14,
+        "micro": "farm", "micro_gain": 1.0,
     },
 ]
 
@@ -380,6 +389,20 @@ def build_material(mat, raw_img):
         tint_drift = 0.8 * drift + 0.2 * midf
         rgb = rgb + np.stack([0.0015 * tint_drift, 0.0008 * tint_drift, -0.0020 * tint_drift], axis=-1)
         rgb_u8 = np.clip(np.rint(rgb * 255.0), 0, 255).astype(np.uint8)
+    elif kind == "farm":
+        # Irregular pre-modern farmland patchwork from a real EOX satellite crop
+        # (Umbria, Italy): enhance the green/yellow/brown field mosaic, then add
+        # a gentle low-frequency warm/cool patch tint and coherent field-scale
+        # micro relief so Height-Blend interlocks fields with surrounding plains.
+        rgb = _grade_color(base, mat)
+        patch = _periodic_noise(SIZE, seed=112, alpha=1.65, f0=0.012)
+        tint_field = np.stack([0.060 * patch, 0.018 * patch, -0.036 * patch], axis=-1)
+        rgb = np.clip(rgb + tint_field, 0.0, 1.0)
+        w_f1 = _periodic_noise(SIZE, seed=113, alpha=1.45, f0=0.018)
+        w_f2 = _periodic_noise(SIZE, seed=114, alpha=1.05, f0=0.070)
+        h_norm = 0.58 * band + 0.40 * w_f1 + 0.18 * w_f2
+        micro_rgb = _micro_texture(h_norm, amp=0.090, lo=60, hi=198)
+        rgb_u8 = np.clip(np.rint(rgb * 255.0), 0, 255).astype(np.uint8)
     elif kind == "ocean":
         # band-pass only: removes big deep-water / channel patches, keeps real
         # sediment / basalt micro texture from the shallow-bank satellite crop
@@ -420,7 +443,7 @@ def write_sources_md(out_dir, results, manifest):
     lines = []
     lines.append("# 微材质来源与署名（SOURCES）")
     lines.append("")
-    lines.append("本目录的 6 组无缝微材质（每组 albedo + micro_height，512×512）来源于：")
+    lines.append("本目录的 7 组无缝微材质（每组 albedo + micro_height，512×512）来源于：")
     lines.append("")
     lines.append("**%s**" % ATTRIBUTION)
     lines.append("")
@@ -434,7 +457,7 @@ def write_sources_md(out_dir, results, manifest):
     lines.append("")
     lines.append("- 从上述 WMTS 下载 3×3 瓦片拼接后，裁切 512×512 区域；")
     lines.append("- 经半幅 offset 平移 + 非对称余弦羽化混合与对比度恢复，生成首尾零接缝、无镜像对称的可平铺纹理；")
-    lines.append("- 按材质用途做亮度/饱和度/色温分级（雪与洋底为专项着色；积雪对卫星源做重度平滑并叠加各向同性周期风雪纹，避免冰川蓝冰条纹）；")
+    lines.append("- 按材质用途做亮度/饱和度/色温分级（雪与洋底为专项着色；积雪对卫星源做重度平滑并叠加各向同性周期风雪纹，避免冰川蓝冰条纹）；农田拼布取自意大利翁布里亚真实卫星小块不规则田垄，叠加轻度冷暖色斑与田块尺度微高度；")
     lines.append("- micro_height 由真实卫星影像亮度的中尺度细节派生，并叠加整数波数的各向同性周期纹理（首尾严格无缝），供 WebGL2 Height-Blend 与微法线使用。")
     lines.append("")
     lines.append("## 材质清单")
@@ -455,7 +478,7 @@ def write_sources_md(out_dir, results, manifest):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Prepare 6 seamless micro materials from EOX Sentinel-2 cloudless 2016")
+    ap = argparse.ArgumentParser(description="Prepare 7 seamless micro materials from EOX Sentinel-2 cloudless 2016")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--cache", default=str(DEFAULT_CACHE))
     ap.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "")

@@ -13,6 +13,8 @@
 import io
 import json
 import math
+import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +25,7 @@ from .constants import WEB_DIR
 from .io_utils import atomic_write_json, ensure_dir, read_json
 
 SCHEMA = "geoeditor-webgl-textures-v1.0"
-TEX_BUILD_VERSION = 3
+TEX_BUILD_VERSION = 4
 UPSCALE_FACTOR = 4
 MAX_TEX_DIM = 4096
 SLOPE_GAIN = 65.0
@@ -376,6 +378,375 @@ def pack_weights_rgba(moisture, temp_c, slope, forest):
 
 
 # ---------------------------------------------------------------------------
+# Optional human land-use layer: farmland patchwork + towns (independent mask)
+# ---------------------------------------------------------------------------
+TOWN_NAME_POOL = [
+    "石桥堡", "麦陇集", "岚溪镇", "青瓦村", "柳渡口", "陶窑镇", "桑梓里", "杏坛集",
+    "白麓镇", "枫桥驿", "禾丰集", "松门堡", "稻香镇", "云溪村", "砖井铺", "竹坪集",
+    "石门驿", "桃坞镇", "芦荡村", "磨坊集", "谷口铺", "栗园镇", "荷塘村", "驿道镇",
+]
+
+
+def pack_human_mask_rgba(farm, town):
+    """Pack human mask: R = farmland 0..1, G = town/built-up 0..1, B = 0, A = 255."""
+    farm = np.clip(np.nan_to_num(np.asarray(farm, dtype=np.float64), nan=0.0), 0.0, 1.0)
+    town = np.clip(np.nan_to_num(np.asarray(town, dtype=np.float64), nan=0.0), 0.0, 1.0)
+    H, W = farm.shape
+    out = np.zeros((H, W, 4), dtype=np.uint8)
+    out[..., 0] = np.clip(np.rint(farm * 255.0), 0, 255).astype(np.uint8)
+    out[..., 1] = np.clip(np.rint(town * 255.0), 0, 255).astype(np.uint8)
+    out[..., 3] = 255
+    return out
+
+
+def _box_blur3(arr, passes=1):
+    a = np.asarray(arr, dtype=np.float32)
+    for _ in range(passes):
+        a = (a + np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 5.0
+    return a
+
+
+def _river_proximity_field(project, W, H):
+    rmask = _rasterize_rivers(project, W, H, line_px=max(1, int(round(min(W, H) / 512.0))))
+    rfield = _blur_wrap(rmask, max(2.0, min(W, H) * 0.011))
+    if rfield.max() > 1e-4:
+        pos = rfield[rfield > 0]
+        p = float(np.percentile(pos, 92.0))
+        rfield = np.clip(rfield / max(0.08, p), 0.0, 1.0)
+    return np.clip(rfield, 0.0, 1.0).astype(np.float32)
+
+
+def _ang_dist_deg(lon1, lat1, lon2, lat2):
+    """Approximate great-circle-ish separation in degrees (cos-lat scaled lon)."""
+    dlon = abs(lon2 - lon1)
+    if dlon > 180.0:
+        dlon = 360.0 - dlon
+    dx = dlon * max(0.15, math.cos(math.radians((lat1 + lat2) * 0.5)))
+    dy = lat2 - lat1
+    return math.sqrt(dx * dx + dy * dy)
+
+
+def _extract_town_peaks(town_suit, landm, W, H, max_towns=22, min_sep_deg=2.2):
+    """Pick well-separated settlement nodes from the town suitability field."""
+    src = np.clip(np.nan_to_num(town_suit * landm, nan=0.0), 0.0, 1.0)
+    cw = 256
+    ch = max(2, int(round(cw * float(H) / float(W))))
+    small = Image.fromarray((src * 255.0).astype(np.uint8), "L").resize(
+        (cw, ch), Image.Resampling.BOX)
+    g = np.asarray(small, dtype=np.float32) / 255.0
+    g = (g + np.roll(g, 1, 0) + np.roll(g, -1, 0) + np.roll(g, 1, 1) + np.roll(g, -1, 1)) / 5.0
+    vals = g[g > 0.02]
+    if vals.size < 8:
+        return []
+    thr = float(np.quantile(vals, 0.95))
+    vmax = float(g.max())
+    order = np.argsort(g.ravel())[::-1]
+    deg_lon = 360.0 / float(cw)
+    deg_lat = 180.0 / float(ch)
+    peaks = []
+    for idx in order:
+        y, x = divmod(int(idx), cw)
+        v = float(g[y, x])
+        if v < thr:
+            break
+        lon = (x + 0.5) * deg_lon - 180.0
+        lat = 90.0 - (y + 0.5) * deg_lat
+        if any(_ang_dist_deg(lon, lat, p["lon"], p["lat"]) < min_sep_deg for p in peaks):
+            continue
+        strength = float(np.clip((v - thr) / max(1e-6, vmax - thr), 0.0, 1.0))
+        peaks.append({
+            "lon": float(lon),
+            "lat": float(lat),
+            "suit": round(v, 4),
+            "strength": round(0.55 + 0.45 * strength, 3),
+            "radius_cells": round(1.05 + 4.9 * (strength ** 0.75), 3),
+        })
+        if len(peaks) >= max_towns:
+            break
+    return peaks
+
+
+def human_landuse_fields(project, elev, land, moisture, temp_c, slope, forest, hint, W, H, sea, seed=0):
+    """Return (farm [0..1], town [0..1], peaks) suitability masks at texture resolution.
+
+    Farms and towns only appear on flat, warm, moderately humid lowland floodplains
+    near rivers; high mountains / snow / steep slopes are hard-guarded to zero.
+    """
+    lat = 90.0 - (np.arange(H, dtype=np.float64) + 0.5) / float(H) * 180.0
+    lon = (np.arange(W, dtype=np.float64) + 0.5) / float(W) * 360.0 - 180.0
+    lon2d = np.broadcast_to(lon[None, :], (H, W))
+    lat2d = np.broadcast_to(lat[:, None], (H, W))
+    e = np.asarray(elev, dtype=np.float64)
+    landb = np.asarray(land, dtype=bool)
+    flat = 1.0 - _smoothstep(0.35, 0.78, slope)
+    lowland = _smoothstep(sea + 2.0, sea + 28.0, e) * (1.0 - _smoothstep(sea + 1450.0, sea + 1950.0, e))
+    warm = _smoothstep(-2.0, 7.0, temp_c)
+    moist = _smoothstep(0.10, 0.34, moisture) * (1.0 - 0.55 * _smoothstep(0.80, 0.96, moisture))
+    river = _river_proximity_field(project, W, H)
+    u = np.radians(lon2d)
+    v = np.radians(lat2d)
+    ph = float(seed) * 0.713
+    patch = 0.5 + 0.5 * (0.42 * np.sin(u * 13.0 + ph) * np.cos(v * 17.0 - ph * 0.6) +
+                         0.34 * np.sin(u * 29.0 + v * 23.0 + ph * 1.7) +
+                         0.24 * np.cos(u * 41.0 - v * 31.0 + ph * 2.3))
+    patch = np.clip(patch, 0.0, 1.0)
+    cluster = _smoothstep(0.36, 0.68, patch)
+    suit = flat * lowland * warm * moist * (0.28 + 0.72 * river) * (0.52 + 0.48 * cluster) * landb
+    suit = np.nan_to_num(suit, nan=0.0)
+    landm = landb & (lowland > 0.05) & (warm > 0.02) & (e > sea + 4.0)
+    farm = np.zeros((H, W), dtype=np.float32)
+    town = np.zeros((H, W), dtype=np.float32)
+    peaks = []
+    if np.any(landm):
+        vals = suit[landm]
+        qf = float(np.quantile(vals, 0.865))
+        farm = _smoothstep(qf * 0.93, qf * 1.10 + 1e-6, suit) * landm
+        river_focus = _smoothstep(0.38, 0.88, river)
+        town_suit = suit * (0.30 + 0.70 * river_focus) * (0.65 + 0.35 * cluster)
+        # hard guard: never on high mountains or steep cliffs (and thus never on snow peaks)
+        guard = ((1.0 - _smoothstep(sea + 1500.0, sea + 2000.0, e)) *
+                 (1.0 - _smoothstep(0.55, 0.85, slope)) * landb)
+        farm = _box_blur3(farm, 1)
+        farm = np.clip(farm * guard, 0.0, 1.0).astype(np.float32)
+        # settlement nodes: separated peaks, with a soft local built-up footprint per node
+        raw_peaks = _extract_town_peaks(town_suit, landm, W, H)
+        sx = float(W) / max(1.0, float(project.width))
+        sy = float(H) / max(1.0, float(project.height))
+        for pk in raw_peaks:
+            cx = (pk["lon"] + 180.0) / 360.0 * float(W)
+            cy = (90.0 - pk["lat"]) / 180.0 * float(H)
+            ix = int(min(W - 1, max(0, cx)))
+            iy = int(min(H - 1, max(0, cy)))
+            if guard[iy, ix] <= 0.35:
+                continue
+            peaks.append(pk)
+            rx = max(1.5, pk["radius_cells"] * sx * 1.08)
+            ry = max(1.5, pk["radius_cells"] * sy * 1.08)
+            x0 = int(math.floor(cx - rx))
+            x1 = int(math.ceil(cx + rx)) + 1
+            y0 = max(0, int(math.floor(cy - ry)))
+            y1 = min(H, int(math.ceil(cy + ry)) + 1)
+            if y1 <= y0:
+                continue
+            xs = np.arange(x0, x1)
+            ys = np.arange(y0, y1)
+            rho = np.sqrt(((ys[:, None] + 0.5 - cy) / ry) ** 2 + ((xs[None, :] + 0.5 - cx) / rx) ** 2)
+            blob = pk["strength"] * (1.0 - _smoothstep(0.30, 1.0, rho))
+            xi = np.mod(xs, W)
+            sub = town[np.ix_(ys, xi)]
+            town[np.ix_(ys, xi)] = np.maximum(sub, blob.astype(np.float32))
+        town = np.clip(town * guard, 0.0, 1.0).astype(np.float32)
+    return farm, town, peaks
+
+
+def _haversine_km(lon1, lat1, lon2, lat2):
+    r1 = math.radians(lat1); r2 = math.radians(lat2)
+    dlat = r2 - r1
+    dlon = math.radians(lon2 - lon1)
+    a = math.sin(dlat * 0.5) ** 2 + math.cos(r1) * math.cos(r2) * math.sin(dlon * 0.5) ** 2
+    return 6371.0 * 2.0 * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+
+
+def _line_land_ok(dem, sea, lon1, lat1, lon2, lat2, min_frac=0.72, n=21):
+    H, W = dem.shape
+    ok = 0
+    for i in range(n):
+        t = float(i) / float(n - 1)
+        lon = lon1 + (lon2 - lon1) * t
+        lat = lat1 + (lat2 - lat1) * t
+        x = int((lon + 180.0) / 360.0 * W)
+        y = int((90.0 - lat) / 180.0 * H)
+        if 0 <= x < W and 0 <= y < H and float(dem[y, x]) > sea:
+            ok += 1
+    return ok >= min_frac * n
+
+
+def _town_vectors(project, town, W, H, sea, seed, peaks=None, max_towns=22):
+    """Extract settlement vectors + land-constrained dirt roads from selected peaks."""
+    towns = []
+    if peaks:
+        for idx, pk in enumerate(peaks[:max_towns]):
+            name = TOWN_NAME_POOL[(idx + int(seed) * 5) % len(TOWN_NAME_POOL)]
+            if any(t["name"] == name for t in towns):
+                name = name + "·" + str(idx + 1)
+            r = float(pk["radius_cells"])
+            towns.append({
+                "id": "town_%02d" % (idx + 1), "name": name,
+                "lon": round(float(pk["lon"]), 3), "lat": round(float(pk["lat"]), 3),
+                "radius_cells": round(r, 3),
+                "area_cells": round(math.pi * r * r * 0.8, 3),
+            })
+    else:
+        # fallback: blob components of the town mask
+        cw = 384
+        ch = max(2, int(round(cw * float(H) / float(W))))
+        small = Image.fromarray(np.clip(town * 255.0, 0, 255).astype(np.uint8), "L").resize(
+            (cw, ch), Image.Resampling.BOX)
+        grid = np.asarray(small, dtype=np.float32) / 255.0
+        binary = grid > 0.14
+        visited = np.zeros(binary.shape, dtype=bool)
+        comps = []
+        for y in range(ch):
+            for x in range(cw):
+                if not binary[y, x] or visited[y, x]:
+                    continue
+                q = deque([(y, x)])
+                visited[y, x] = True
+                pts = []
+                while q:
+                    cy, cx = q.popleft()
+                    pts.append((cy, cx))
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        ny = cy + dy; nx = cx + dx
+                        if 0 <= ny < ch and 0 <= nx < cw and binary[ny, nx] and not visited[ny, nx]:
+                            visited[ny, nx] = True
+                            q.append((ny, nx))
+                if len(pts) >= 3:
+                    ys = [p[0] for p in pts]; xs = [p[1] for p in pts]
+                    comps.append({"area": len(pts), "x0": min(xs), "x1": max(xs), "y0": min(ys), "y1": max(ys)})
+        comps.sort(key=lambda c: -c["area"])
+        W0 = int(project.width); H0 = int(project.height)
+        sx = float(W) / float(W0); sy = float(H) / float(H0)
+        for comp in comps:
+            if len(towns) >= max_towns:
+                break
+            x0 = max(0, int(math.floor(comp["x0"] * W / cw)) - 2)
+            x1 = min(W, int(math.ceil((comp["x1"] + 1) * W / cw)) + 2)
+            y0 = max(0, int(math.floor(comp["y0"] * H / ch)) - 2)
+            y1 = min(H, int(math.ceil((comp["y1"] + 1) * H / ch)) + 2)
+            sub = town[y0:y1, x0:x1].astype(np.float64)
+            total = float(sub.sum())
+            if total < 1.0:
+                continue
+            gy, gx = np.mgrid[y0:y1, x0:x1]
+            cx = float((gx * sub).sum() / total)
+            cy = float((gy * sub).sum() / total)
+            lon = (cx + 0.5) / float(W) * 360.0 - 180.0
+            lat = 90.0 - (cy + 0.5) / float(H) * 180.0
+            area_cells = total / max(1e-6, sx * sy)
+            radius_cells = math.sqrt(max(area_cells, 0.25) / math.pi)
+            idx = len(towns)
+            name = TOWN_NAME_POOL[(idx + int(seed) * 5) % len(TOWN_NAME_POOL)]
+            if any(t["name"] == name for t in towns):
+                name = name + "·" + str(idx + 1)
+            towns.append({
+                "id": "town_%02d" % (idx + 1), "name": name,
+                "lon": round(lon, 3), "lat": round(lat, 3),
+                "radius_cells": round(max(0.42, radius_cells), 3),
+                "area_cells": round(area_cells, 3),
+            })
+    # roads: land-connected MST + extra local links for a pre-modern road web
+    roads = []
+    if len(towns) >= 2:
+        dem = np.asarray(project.dem, dtype=np.float32)
+        n = len(towns)
+        dist = [[_haversine_km(towns[i]["lon"], towns[i]["lat"], towns[j]["lon"], towns[j]["lat"])
+                 for j in range(n)] for i in range(n)]
+        land_cache = {}
+
+        def link_ok(i, j):
+            key = (i, j) if i < j else (j, i)
+            v = land_cache.get(key)
+            if v is None:
+                a = towns[key[0]]; b = towns[key[1]]
+                v = bool(_line_land_ok(dem, sea, a["lon"], a["lat"], b["lon"], b["lat"]))
+                land_cache[key] = v
+            return v
+
+        cand = []
+        for i in range(n):
+            for j in range(i + 1, n):
+                if dist[i][j] <= 650.0 and link_ok(i, j):
+                    cand.append((dist[i][j], i, j))
+        cand.sort()
+        parent = list(range(n))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        edges = []
+        for _, i, j in cand:
+            ri, rj = find(i), find(j)
+            if ri != rj:
+                parent[ri] = rj
+                edges.append((i, j))
+        seen = set((min(a, b), max(a, b)) for a, b in edges)
+        for i in range(n):
+            order = sorted([j for j in range(n) if j != i], key=lambda j: dist[i][j])
+            for j in order[:2]:
+                key = (min(i, j), max(i, j))
+                if key in seen or dist[i][j] > 420.0 or not link_ok(key[0], key[1]):
+                    continue
+                seen.add(key)
+                edges.append((i, j))
+                if len(edges) >= n + 12:
+                    break
+            if len(edges) >= n + 12:
+                break
+        for k, (i, j) in enumerate(edges):
+            a = towns[i]; b = towns[j]
+            span = dist[i][j]
+            # gently curved dirt road polyline in lon/lat
+            span_deg = max(0.2, math.hypot(b["lon"] - a["lon"], b["lat"] - a["lat"]))
+            nx = -(b["lat"] - a["lat"]) / span_deg
+            ny = (b["lon"] - a["lon"]) / span_deg
+            bend = math.sin((k + 1) * 1.7 + float(seed) * 0.9) * min(0.45, span * 0.0016)
+            wig = 0.07
+            coords = []
+            for s in range(7):
+                t = s / 6.0
+                off = bend * math.sin(math.pi * t) + wig * math.sin(math.pi * 2.0 * t + k * 1.3) * min(1.0, span * 0.01)
+                lon = a["lon"] + (b["lon"] - a["lon"]) * t + nx * off
+                lat = a["lat"] + (b["lat"] - a["lat"]) * t + ny * off
+                lat = max(-89.5, min(89.5, lat))
+                lon = ((lon + 180.0) % 360.0) - 180.0
+                coords.append([round(lon, 3), round(lat, 3)])
+            roads.append({"a": a["id"], "b": b["id"], "coords": coords})
+    return {"towns": towns, "roads": roads}
+
+
+def _write_human_assets(cdir, project, elev, land, moisture, temp_c, slope, forest, hint, W, H, sea, seed=0):
+    farm, town, peaks = human_landuse_fields(
+        project, elev, land, moisture, temp_c, slope, forest, hint, W, H, sea, seed=seed)
+    rgba = pack_human_mask_rgba(farm, town)
+    png = encode_rgba_png(rgba, compress_level=9)
+    (cdir / "human_landuse.png").write_bytes(png)
+    vectors = _town_vectors(project, town, W, H, sea, seed, peaks=peaks)
+    W0 = int(project.width); H0 = int(project.height)
+    elev_n = _resample(elev, W0, H0) if (W0 != W or H0 != H) else np.asarray(elev, dtype=np.float32)
+    farm_n = _resample(farm, W0, H0) if (W0 != W or H0 != H) else farm
+    town_n = _resample(town, W0, H0) if (W0 != W or H0 != H) else town
+    slope_n = _resample(slope, W0, H0) if (W0 != W or H0 != H) else np.asarray(slope, dtype=np.float32)
+    land_n = elev_n > sea
+    # re-apply the hard suitability guard at native resolution so bicubic downsampling
+    # ringing can never leak a farm/town pixel onto high snow peaks or steep cliffs
+    guard_n = ((1.0 - _smoothstep(sea + 1500.0, sea + 2000.0, elev_n)) *
+               (1.0 - _smoothstep(0.55, 0.85, slope_n)) * land_n)
+    farm_n = np.clip(np.asarray(farm_n, dtype=np.float32) * guard_n, 0.0, 1.0)
+    town_n = np.clip(np.asarray(town_n, dtype=np.float32) * guard_n, 0.0, 1.0)
+    human_n = (farm_n > 0.02) | (town_n > 0.02)
+    high_n = elev_n > sea + 2000.0
+    steep_n = slope_n > 0.85
+    stats = {
+        "seed": int(seed),
+        "farm_fraction": round(float(farm.mean()), 5),
+        "town_fraction": round(float(town.mean()), 5),
+        "farm_fraction_of_land": round(float(farm_n[land_n].mean()), 5) if np.any(land_n) else 0.0,
+        "town_fraction_of_land": round(float(town_n[land_n].mean()), 5) if np.any(land_n) else 0.0,
+        "high_altitude_farm_pixels": int((farm_n[high_n] > 0.02).sum()),
+        "high_altitude_town_pixels": int((town_n[high_n] > 0.02).sum()),
+        "high_altitude_human_pixels": int(human_n[high_n].sum()),
+        "steep_human_pixels": int(human_n[steep_n].sum()),
+        "towns": len(vectors["towns"]),
+        "roads": len(vectors["roads"]),
+    }
+    return png, vectors, stats
+
+
+# ---------------------------------------------------------------------------
 # Cache / build
 # ---------------------------------------------------------------------------
 def cache_dir(project):
@@ -408,12 +779,14 @@ def build_project_textures(project, force=False):
     meta_path = cdir / "meta.json"
     h_path = cdir / "height_rg8.png"
     w_path = cdir / "climate_weights.png"
+    human_path = cdir / "human_landuse.png"
     key = cache_key(project)
     meta = read_json(meta_path, None)
-    if (not force and meta and meta.get("key") == key and
-            h_path.exists() and w_path.exists()):
+    if (not force and meta and meta.get("key") == key and meta.get("human_stats") is not None and
+            h_path.exists() and w_path.exists() and human_path.exists()):
         meta["height_path"] = str(h_path)
         meta["weights_path"] = str(w_path)
+        meta["human_path"] = str(human_path)
         return meta
 
     W0, H0 = int(project.width), int(project.height)
@@ -445,6 +818,8 @@ def build_project_textures(project, force=False):
         project, elev, land, hint, W, H, tex_native)
     weights_rgba = pack_weights_rgba(moisture, temp_c, slope, forest)
     weights_png = encode_rgba_png(weights_rgba, compress_level=6)
+    human_png, human_vectors, human_stats = _write_human_assets(
+        cdir, project, elev, land, moisture, temp_c, slope, forest, hint, W, H, sea, seed=0)
 
     # verify roundtrip precision on the exact encoded texture
     back, back_mask, back_hint = unpack_height_rg8(
@@ -473,11 +848,52 @@ def build_project_textures(project, force=False):
         "land_fraction": float(land.mean()),
         "height_bytes": len(height_png),
         "weights_bytes": len(weights_png),
+        "human_seed": 0,
+        "human_stamp": int(time.time() * 1000),
+        "human_bytes": len(human_png),
+        "human_stats": human_stats,
+        "human_vectors": human_vectors,
     }
     atomic_write_json(meta_path, meta)
     meta["height_path"] = str(h_path)
     meta["weights_path"] = str(w_path)
+    meta["human_path"] = str(human_path)
     return meta
+
+
+def rebuild_human(project, seed=0):
+    """Recompute only the human land-use mask + town/road vectors from cached fields."""
+    meta = build_project_textures(project)
+    cdir = cache_dir(project)
+    meta_path = cdir / "meta.json"
+    W, H = int(meta["tex_width"]), int(meta["tex_height"])
+    hrgba = decode_rgba_png(Path(meta["height_path"]).read_bytes())
+    elev, mask, hint = unpack_height_rg8(hrgba, meta["height_min_m"], meta["height_max_m"])
+    wrgba = decode_rgba_png(Path(meta["weights_path"]).read_bytes())
+    moisture = wrgba[..., 0].astype(np.float32) / 255.0
+    temp_c = wrgba[..., 1].astype(np.float32) / 255.0 * 75.0 - 40.0
+    slope = wrgba[..., 2].astype(np.float32) / 255.0
+    forest = np.clip((wrgba[..., 3].astype(np.float32) - 1.0) / 254.0, 0.0, 1.0)
+    sea = float(meta["sea_level_m"])
+    land = elev > sea
+    png, vectors, stats = _write_human_assets(
+        cdir, project, elev, land, moisture, temp_c, slope, forest, hint, W, H, sea, seed=int(seed))
+    saved = read_json(meta_path, {}) or dict(meta)
+    saved.pop("height_path", None)
+    saved.pop("weights_path", None)
+    saved.pop("human_path", None)
+    saved.update({
+        "human_seed": int(seed),
+        "human_stamp": int(time.time() * 1000),
+        "human_bytes": len(png),
+        "human_stats": stats,
+        "human_vectors": vectors,
+    })
+    atomic_write_json(meta_path, saved)
+    saved["height_path"] = str(cdir / "height_rg8.png")
+    saved["weights_path"] = str(cdir / "climate_weights.png")
+    saved["human_path"] = str(cdir / "human_landuse.png")
+    return saved
 
 
 def materials_dir():

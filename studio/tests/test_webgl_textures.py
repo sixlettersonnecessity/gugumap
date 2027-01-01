@@ -17,6 +17,7 @@ MATERIAL_IDS = [
     "rock_alpine",
     "snow_ice",
     "ocean_bed",
+    "farmland_patchwork",
 ]
 
 
@@ -92,7 +93,7 @@ def test_materials_manifest_and_attribution():
 
     mats = {m["id"]: m for m in man["materials"]}
     assert set(mats.keys()) == set(MATERIAL_IDS)
-    assert len(man["materials"]) == 6
+    assert len(man["materials"]) == 7
 
     total_bytes = 0
     for mid in MATERIAL_IDS:
@@ -128,6 +129,18 @@ def test_materials_manifest_and_attribution():
         snow = np.asarray(im.convert("RGB"), dtype=np.float32)
     assert snow.mean() > 200.0, snow.mean()
     assert (snow.max(axis=2).mean() - snow.min(axis=2).mean()) < 12.0
+
+    # farmland_patchwork: pre-modern patchwork (olive / ochre / earth) and tile-safe seams
+    with Image.open(mdir / mats["farmland_patchwork"]["albedo"]) as im:
+        farm = np.asarray(im.convert("RGB"), dtype=np.float32)
+    assert farm.std() > 18.0, farm.std()
+    assert farm[..., 0].mean() > farm[..., 2].mean(), "farmland should read warm/earthy, not cold"
+    seam_x = float(np.abs(farm[:, 0] - farm[:, -1]).mean())
+    seam_y = float(np.abs(farm[0, :] - farm[-1, :]).mean())
+    adj_x = float(np.abs(np.diff(farm, axis=1)).mean())
+    adj_y = float(np.abs(np.diff(farm, axis=0)).mean())
+    assert seam_x <= adj_x * 1.8 + 2.0, (seam_x, adj_x)
+    assert seam_y <= adj_y * 1.8 + 2.0, (seam_y, adj_y)
 
     # attribution file
     src = (mdir / "SOURCES.md").read_text(encoding="utf-8")
@@ -178,5 +191,70 @@ def test_weights_packing_and_project_textures(make_world):
     assert float(elev_back.min()) >= meta["height_min_m"] - 1.0
     assert float(elev_back.max()) <= meta["height_max_m"] + 1.0
 
+    # human land-use layer is built alongside height/weights and cached
+    assert Path(meta["human_path"]).exists()
+    hs = meta["human_stats"]
+    assert hs["high_altitude_farm_pixels"] == 0
+    assert hs["high_altitude_town_pixels"] == 0
+    assert hs["high_altitude_human_pixels"] == 0
+    assert hs["steep_human_pixels"] == 0
+    assert hs["towns"] >= 0 and hs["roads"] >= 0
+    hv = meta["human_vectors"]
+    assert isinstance(hv["towns"], list) and isinstance(hv["roads"], list)
+    assert hs["towns"] == len(hv["towns"])
+    assert hs["roads"] == len(hv["roads"])
+    hm = WT.decode_rgba_png(Path(meta["human_path"]).read_bytes())
+    assert hm.shape[2] == 4 and hm.shape[:2] == (meta["tex_height"], meta["tex_width"])
+    assert int(hm[..., 3].min()) == 255 and int(hm[..., 2].max()) == 0
+    assert float(hm[..., 0].mean()) >= 0.0
+
+    # manual regeneration by suitability seed updates the human mask/vectors only
+    m3 = WT.rebuild_human(proj, seed=3)
+    assert m3["human_seed"] == 3 and m3["human_stats"]["seed"] == 3
+    assert Path(m3["human_path"]).exists()
+    assert m3["height_bytes"] == meta["height_bytes"]
+
     manifest = WT.load_materials_manifest()
-    assert manifest is not None and len(manifest["materials"]) == 6
+    assert manifest is not None and len(manifest["materials"]) == 7
+
+
+def test_human_landuse_mask_suitability_and_guards(make_world):
+    """Farmland/town mask only grows on flat warm moist lowlands; mountains/cliffs stay zero."""
+    proj = make_world(name="human_mask_world", w=96, h=54, seed=11)
+    W, H = 192, 108
+    elev = np.full((H, W), 260.0, dtype=np.float64)
+    elev[:H // 3, :] = 4300.0            # cold high massif (must never receive human land use)
+    slope = np.full((H, W), 0.06, dtype=np.float64)
+    slope[:H // 3, :] = 0.25
+    slope[H // 2:H // 2 + 8, :W // 3] = 0.95   # lowland cliff band (must also stay empty)
+    land = elev > 0.0
+    moisture = np.full((H, W), 0.45, dtype=np.float64)
+    temp_c = np.where(elev > 2500.0, -14.0, 17.0)
+    forest = np.zeros((H, W), dtype=np.float64)
+    hint = np.zeros((H, W), dtype=np.float64)
+    farm, town, peaks = WT.human_landuse_fields(
+        proj, elev, land, moisture, temp_c, slope, forest, hint, W, H, 0.0, seed=0)
+    assert farm.shape == (H, W) and town.shape == (H, W)
+    assert float(farm.min()) >= 0.0 and float(farm.max()) <= 1.0
+    assert float(town.min()) >= 0.0 and float(town.max()) <= 1.0
+    high = elev > 2000.0
+    assert float(farm[high].max()) == 0.0
+    assert float(town[high].max()) == 0.0
+    steep = slope > 0.85
+    assert float(farm[steep].max()) == 0.0
+    assert float(town[steep].max()) == 0.0
+    lowland = (elev > 0.0) & (elev < 1000.0) & (slope < 0.5)
+    assert float(farm[lowland].max()) > 0.2
+    assert 1 <= len(peaks) <= 22
+    for pk in peaks:
+        assert 0.0 < pk["radius_cells"] <= 6.5
+    # heterogeneous farm texture weights across the lowland
+    assert float(farm[lowland].std()) > 0.02
+    # RGBA packing layout: R = farm, G = town, B = 0, A = 255
+    rgba = WT.pack_human_mask_rgba(farm, town)
+    assert rgba.shape == (H, W, 4) and rgba.dtype == np.uint8
+    assert np.array_equal(rgba[..., 0], np.clip(np.rint(farm * 255.0), 0, 255).astype(np.uint8))
+    assert np.array_equal(rgba[..., 1], np.clip(np.rint(town * 255.0), 0, 255).astype(np.uint8))
+    assert int(rgba[..., 2].max()) == 0 and int(rgba[..., 3].min()) == 255
+    back = WT.decode_rgba_png(WT.encode_rgba_png(rgba, 1))
+    assert np.array_equal(back, rgba)

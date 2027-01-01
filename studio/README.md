@@ -188,3 +188,22 @@ Terrain Diffusion 精炼插件：设置 `GEO_TERRAIN_DIFFUSION_DIR` 指向本地
       python tests/webgl_screenshots.py --base-url http://127.0.0.1:8765
 
   输出到 `screenshots/`：`webgl_01_overview.png`、`webgl_02_zoom_12x.png`、`webgl_03_extreme_30x_snow_rock.png`、`webgl_04_sun_angle_compare.png`（含硬件 GPU 真实 FPS 与 15°/50° 对比）及 SwiftShader 软件渲染校验图 `webgl_swiftshader_check.png`；脚本同时断言无 pageerror / console error、无外网请求、非黑屏。
+
+---
+
+## 9. 宏观山体长投影与可选人文层（XUZHI-RENDER-WEBGL2-002）
+
+- 默认太阳方位角改为制图学黄金标准 315°（西北左上）、高度角压低至 20°；Fragment Shader 沿太阳方向 16 步 RG8 高度场光线步进，生成坡度空间柔和半影的跨谷长投影，背阴谷底保留冷石板蓝灰透光与薄雾，不压成死黑。
+- 宏观/微观法线解耦：micro_normal 克制至 0.44×，强化宏观山坡阴影（macroExag 132× × 宏观起伏对比）与 8 向双线性多半径山谷 AO；低谷叠加极轻冷蓝灰薄雾（≤0.12），1700m 以上高峰更通透。
+- 新增实时滑块：长投影强度（0–1.5，默认 1.00×）、宏观起伏对比（0.4–2.0，默认 1.00×），零延迟预览。
+- 第 7 组 512×512 无缝微材质 farmland_patchwork（前现代欧亚小块田垄/绿黄褐斑驳，EOX Sentinel-2 Cloudless 2016，CC BY 4.0，署名见 web/assets/materials/SOURCES.md，材质目录总大小约 5.7 MiB，7 组）。
+- 独立人文掩膜 human_landuse RGBA（R=耕地、G=城镇、B/A 保留）；按适宜度（低海拔平原、湿润、温暖、缓坡、近河）取局部峰值最多 22 座城镇（最小间距 2.2°），道路为陆上 Kruskal MST + 本地链路；双层 guard（纹理分辨率 + 降采样回原生分辨率后再次施加）保证 4,000m 以上雪山与陡坡零误铺（high_altitude_farm/town/human_pixels、steep_human_pixels 均为 0）。
+- UI [人文叠加（农田 / 城镇 / 道路）] 默认关闭（保持 100% 纯自然地理），开启时在低地河谷以 Hex-Tiling + Height-Blend 融合农田并切换 Canvas2D 人文图层；[按适宜度生成测试农田 / 城镇] 可换 seed 重新分布；Canvas2D 城镇/道路 LOD：远景小点 + 白描边地名，约 12× 以上绘制红陶瓦/深灰石街区块与柔和连城土路，可一键隐藏（与显示河网、洋流同列）。
+- 服务端接口：/api/webgl/manifest（含 human_stamp / human_stats / human_vectors）、/api/webgl/human_landuse、POST /api/webgl/human/generate。
+- 新测试：tests/test_webgl_textures.py 增补 farmland_patchwork 色调/接缝、RGBA 人文掩膜与高海拔/陡坡零误铺、rebuild_human(seed=3) 等断言。
+- 验收截图脚本（需先启动新服务；--old-base-url 指向 002 之前的渲染器 7689140 以生成修复前同机位对照；需 Playwright + 本机 Edge）：
+
+      python tests/webgl2_screenshots.py --base-url http://127.0.0.1:8765 --old-base-url http://127.0.0.1:8766
+
+  输出到 screenshots/：webgl2_v2_before_after_relief.png（修复前 205°/38° 无长投影 vs 修复后 315°/20° + 16 步长投影 + 谷底微雾 + 宏微分离，同机位 -16.0°,36.0° @ 12×）、webgl2_v2_farmland_and_city.png（人文叠加开启 14× 低地河谷农田/城镇/土路 + 30× 雪山零误铺 inset）、webgl2_v2_swiftshader_check.png；脚本断言默认参数/滑块/按钮生成往返/长投影开关差分/人文低地差分/雪山差分≈0/无报错无外网请求/FPS。
+
