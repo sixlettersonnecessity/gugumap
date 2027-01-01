@@ -65,6 +65,7 @@ uniform float uMatSize;
 uniform float uShadowStrength;
 uniform float uMacroContrast;
 uniform float uHumanOverlay;
+uniform float uStyleMode; /* 0 = satellite, 1 = hypsometric, 2 = clay */
 
 out vec4 outColor;
 
@@ -160,7 +161,7 @@ float ringAvgHeight(vec2 uv, float radiusTexels) {
   s += sampleHeightBilinear(uv - vec2(dx * d, dy * d)).x;
   return s * 0.125;
 }
-/* GPU ray-marched horizon self-shadow: 12 steps of the RG8 macro height field
+/* GPU ray-marched horizon self-shadow: 16 steps of the RG8 macro height field
    toward the sun. Soft penumbra keeps shadowed valleys legible (never black). */
 float terrainShadow(vec2 uv, float elevM, float cosLat, float sunAzDeg, float sunElDeg) {
   if (uShadowStrength <= 0.001) return 1.0;
@@ -261,6 +262,27 @@ vec3 sampleAlbedoAgg(vec3 a, vec3 b, vec3 c, vec3 w, vec3 mean) {
   return clamp(mean + (m - mean) / ws, 0.0, 1.0);
 }
 
+/* ---------- realtime cartographic style palettes (uStyleMode) ---------- */
+/* smooth hypsometric tint ramp: continuous gradients -> no stepped terraces */
+vec3 hypsometricRamp(float elevM, float sea) {
+  float h = elevM - sea;
+  vec3 col = vec3(0.40, 0.57, 0.33);
+  col = mix(col, vec3(0.55, 0.69, 0.38), smoothstep(0.0, 250.0, h));
+  col = mix(col, vec3(0.76, 0.77, 0.47), smoothstep(250.0, 800.0, h));
+  col = mix(col, vec3(0.80, 0.66, 0.42), smoothstep(800.0, 1500.0, h));
+  col = mix(col, vec3(0.65, 0.49, 0.36), smoothstep(1500.0, 2400.0, h));
+  col = mix(col, vec3(0.58, 0.54, 0.52), smoothstep(2400.0, 3300.0, h));
+  col = mix(col, vec3(0.95, 0.96, 0.98), smoothstep(3300.0, 4200.0, h));
+  return col;
+}
+vec3 bathymetricRamp(float elevM, float sea, bool lake) {
+  float d = max(0.0, sea - elevM);
+  vec3 col = mix(vec3(0.58, 0.79, 0.84), vec3(0.24, 0.52, 0.67), smoothstep(0.0, 900.0, d));
+  col = mix(col, vec3(0.09, 0.22, 0.40), smoothstep(900.0, 3200.0, d));
+  if (lake) col = mix(col, vec3(0.42, 0.72, 0.78), 0.55);
+  return col;
+}
+
 /* Sample a material (albedo + micro_height) with 3 rotated/offset hex samples.
    Contrast & brightness are preserved by variance-normalised blending around
    the material's mean colour. */
@@ -286,7 +308,9 @@ void main() {
   float tempC = wc.g * 75.0 - 40.0;
   float slopeW = wc.b;
   float forestW = wc.a;
-  vec2 humanMask = sampleHumanBilinear(uv) * uHumanOverlay;
+  /* clay sculpt style is 100% natural: zero human mask contribution */
+  float styleHumanF = uStyleMode > 1.5 ? 0.0 : 1.0;
+  vec2 humanMask = sampleHumanBilinear(uv) * uHumanOverlay * styleHumanF;
   float farmMask = humanMask.x;
   float townMask = humanMask.y;
 
@@ -296,9 +320,12 @@ void main() {
   float lat = 90.0 - uv.y * 180.0;
   float cosLat = max(0.15, cos(radians(clamp(lat, -89.0, 89.0))));
 
-  /* 3x3 Sobel macro normal from bilinearly-interpolated RG8 metres (smooth, no texel stairs) */
-  float dUx = 1.0 / uTexSize.x;
-  float dUy = 1.0 / uTexSize.y;
+  /* 3x3 Sobel macro normal from bilinearly-interpolated RG8 metres (smooth, no texel stairs).
+     Smooth map styles widen the footprint to ~0.7 deg so the source DEM's piecewise-bilinear
+     cell creases do not read as hard rectangular facets once micro texture stops masking them. */
+  float normStep = uStyleMode > 0.5 ? 8.0 : 1.0;
+  float dUx = normStep / uTexSize.x;
+  float dUy = normStep / uTexSize.y;
   float hL0 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y - dUy)).x;
   float hT0 = sampleHeightBilinear(vec2(uv.x, uv.y - dUy)).x;
   float hR0 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y - dUy)).x;
@@ -311,8 +338,8 @@ void main() {
   float sobelY = (hL2 + 2.0 * hB2 + hR2) - (hL0 + 2.0 * hT0 + hR0);
   float dxM = (360.0 / uTexSize.x) * 111320.0 * cosLat;
   float dyM = (180.0 / uTexSize.y) * 111320.0;
-  float gx = sobelX / (8.0 * dxM);
-  float gy = sobelY / (8.0 * dyM);
+  float gx = sobelX / (8.0 * dxM * normStep);
+  float gy = sobelY / (8.0 * dyM * normStep);
   float macroExag = 132.0 * uRelief * uMacroContrast;
   vec3 macroN = normalize(vec3(-gx * macroExag, -gy * macroExag, 1.0));
   /* multi-radius valley AO: concave valleys darker, ridge crests lifted */
@@ -452,8 +479,39 @@ void main() {
   float microBlend = mix(oceanMicro, landMicro, landF);
 
   vec2 microGrad = mix(oceanGrad, landGrad, landF) * microFade;
-  /* macro/micro normal decoupling: restrain micro-normal at close zoom so macro slope shade leads */
+  /* ---------- realtime style selection: satellite / hypsometric / clay ---------- */
+  vec3 styleSrgb = baseSrgb;
   float microStrength = 0.44 * uRelief;
+  float styleMacroVar = 0.065;
+  float styleWarmAmt = 0.30;
+  float styleHaze = 0.12;
+  float styleSpec = 0.06;
+  if (uStyleMode > 1.5) {
+    /* 白模雕山: warm plaster land + deep slate sea, sculpted by the 16-bit relief */
+    float peakLift = smoothstep(uSea, uSea + 3800.0, elevM);
+    vec3 clayLand = vec3(0.80, 0.77, 0.705) * (0.94 + 0.10 * peakLift) * (0.96 + 0.08 * landMicro);
+    float depthC = max(0.0, uSea - elevM);
+    vec3 clayWater = mix(vec3(0.30, 0.37, 0.44), vec3(0.12, 0.18, 0.26), smoothstep(0.0, 2600.0, depthC));
+    if (isLake) clayWater = mix(clayWater, vec3(0.33, 0.41, 0.47), 0.5);
+    styleSrgb = mix(clayWater, clayLand, landF);
+    microStrength = 0.22 * uRelief;
+    styleMacroVar = 0.015;
+    styleWarmAmt = 0.0;
+    styleHaze = 0.08;
+    styleSpec = 0.015;
+  } else if (uStyleMode > 0.5) {
+    /* 实时分层设色: continuous hypsometric/bathymetric ramp + optional human hint */
+    vec3 hypLand = hypsometricRamp(elevM, uSea);
+    float humanMix = clamp((wFarm + wTown) * 0.55, 0.0, 0.55);
+    hypLand = mix(hypLand, landSrgb, humanMix);
+    styleSrgb = mix(bathymetricRamp(elevM, uSea, isLake), hypLand, landF);
+    microStrength = 0.14 * uRelief;
+    styleMacroVar = 0.022;
+    styleWarmAmt = 0.0;
+    styleHaze = 0.06;
+    styleSpec = 0.025;
+  }
+  /* macro/micro normal decoupling: restrain micro-normal at close zoom so macro slope shade leads */
   vec3 N = normalize(vec3(macroN.x - microGrad.x * microStrength * landF,
                           macroN.y + microGrad.y * microStrength * landF,
                           macroN.z));
@@ -493,9 +551,9 @@ void main() {
                               0.9 * sin(2.0 * PI * uv.y * 2.0)) +
                    0.45 * sin(2.0 * PI * (uv.x * 7.0 - 0.6) +
                               1.4 * cos(2.0 * PI * uv.y * 3.0 + 0.5));
-  vec3 albedoLin = srgbToLinear(baseSrgb);
-  albedoLin *= (1.0 + 0.065 * macroVar);
-  albedoLin *= mix(vec3(1.0), vec3(1.055, 1.005, 0.94), warmP * 0.30);
+  vec3 albedoLin = srgbToLinear(styleSrgb);
+  albedoLin *= (1.0 + styleMacroVar * macroVar);
+  albedoLin *= mix(vec3(1.0), vec3(1.055, 1.005, 0.94), warmP * styleWarmAmt);
 
   vec3 lit = albedoLin * (sunColor * ndl + ambient * ao);
   /* subtle aerial perspective: whisper of cool blue-grey haze near sea-level valleys,
@@ -503,12 +561,12 @@ void main() {
   float lowHaze = (1.0 - smoothstep(uSea + 40.0, uSea + 1500.0, elevM)) * landF;
   float highClarity = smoothstep(1700.0, 3700.0, elevM) * landF;
   vec3 hazeLin = srgbToLinear(vec3(0.60, 0.70, 0.82));
-  lit = mix(lit, hazeLin * (0.58 + 0.24 * max(N.z, 0.0)), clamp(lowHaze * 0.12, 0.0, 0.13));
+  lit = mix(lit, hazeLin * (0.58 + 0.24 * max(N.z, 0.0)), clamp(lowHaze * styleHaze, 0.0, 0.14));
   lit *= 1.0 + 0.06 * highClarity;
   /* subtle ocean sun glint */
   vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
   float spec = pow(max(dot(normalize(mix(N, vec3(0.0, 0.0, 1.0), 0.55)), Hv), 0.0), 48.0);
-  lit += sunColor * spec * water * 0.06;
+  lit += sunColor * spec * water * styleSpec;
   lit = lit / (1.0 + 0.08 * lit);
   vec3 outRgb = linearToSrgb(clamp(lit, 0.0, 1.0));
   outColor = vec4(outRgb, 1.0);
@@ -640,7 +698,7 @@ void main() {
       'uAlbMean0', 'uAlbMean1', 'uAlbMean2', 'uAlbMean3', 'uAlbMean4', 'uAlbMean5', 'uAlbMean6',
       'uTexSize', 'uCanvasPx', 'uDpr', 'uScale', 'uOffX', 'uOffY', 'uAspect',
       'uElevMin', 'uElevMax', 'uSea', 'uSunAz', 'uSunEl', 'uRelief', 'uTileDensity', 'uMatSize',
-      'uShadowStrength', 'uMacroContrast', 'uHumanOverlay'
+      'uShadowStrength', 'uMacroContrast', 'uHumanOverlay', 'uStyleMode'
     ];
     try {
       prog = createProgram(gl);
@@ -679,6 +737,7 @@ void main() {
       frames: 0,
       lastError: null,
       matSize: 512,
+      styleMode: 0,
       state: null,
       onUpdate: null,
       onError: null,
@@ -845,6 +904,10 @@ void main() {
       g.uniform1f(u.uShadowStrength, params.shadowStrength !== undefined ? Number(params.shadowStrength) : 1.0);
       g.uniform1f(u.uMacroContrast, params.macroContrast !== undefined ? Number(params.macroContrast) : 1.0);
       g.uniform1f(u.uHumanOverlay, params.humanOverlay ? 1.0 : 0.0);
+      var styleMode = params.styleMode !== undefined
+        ? Math.max(0, Math.min(2, Math.round(Number(params.styleMode) || 0))) : 0;
+      ctrl.styleMode = styleMode;
+      g.uniform1f(u.uStyleMode, styleMode);
       g.drawArrays(g.TRIANGLES, 0, 3);
       g.bindVertexArray(null);
       return true;
@@ -886,7 +949,8 @@ void main() {
         human_roads: (man.human_stats || {}).roads,
         human_high_altitude_farm_pixels: (man.human_stats || {}).high_altitude_farm_pixels,
         human_high_altitude_human_pixels: (man.human_stats || {}).high_altitude_human_pixels,
-        human_steep_human_pixels: (man.human_stats || {}).steep_human_pixels
+        human_steep_human_pixels: (man.human_stats || {}).steep_human_pixels,
+        style_mode: ctrl.styleMode || 0
       };
     };
 

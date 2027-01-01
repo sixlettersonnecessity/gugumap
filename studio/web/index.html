@@ -58,11 +58,11 @@
         <div class="card">
           <h3>图层与显示</h3>
           <div class="layer-buttons" id="layerButtons">
-            <button data-layer="terrain" class="active">地形</button>
+            <button data-layer="terrain" class="active" title="分层设色地形（烘焙瓦片）">分层设色</button>
             <button data-layer="climate">柯本气候</button>
-            <button data-layer="clay">白模</button>
+            <button data-layer="clay" title="白模雕山（烘焙瓦片）">白模雕山</button>
             <button data-layer="terray" id="layerTerray">Terray 正射</button>
-            <button data-layer="webgl" id="layerWebgl" title="WebGL2 实时卫星材质（Hex-Tiling + Height-Blend）">实时卫星 (WebGL2)</button>
+            <button data-layer="webgl" id="layerWebgl" title="WebGL2 实时渲染（实时卫星 / 实时分层设色 / 实时白模）">实时卫星 (WebGL2)</button>
           </div>
           <label class="check-row"><input type="checkbox" id="showOcean"><span>显示洋流流线（零上陆 RK2）</span></label>
           <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
@@ -72,6 +72,14 @@
         <div class="card webgl-card" id="webglCard">
           <h3>实时卫星光照 <span class="badge b-pro">WebGL2</span></h3>
           <div class="hint" id="webglStatus">未启用：点击 [实时卫星 (WebGL2)] 进入 Hex-Tiling + Height-Blend 实时着色。</div>
+          <div class="field-row">
+            <label>WebGL2 实时风格 <b id="styleModeVal">实时卫星</b></label>
+            <div class="style-buttons" id="webglStyleButtons">
+              <button data-style="0" class="active" title="实时卫星：Hex-Tiling 微材质 + 16 步长投影 + 谷底微雾">实时卫星</button>
+              <button data-style="1" title="实时分层设色：16 位高程连续色带 + 实时长投影 + 太阳角度拖动">实时分层设色</button>
+              <button data-style="2" title="实时白模雕山：16 位高程法线 + 实时长投影 + 山谷 AO">实时白模</button>
+            </div>
+          </div>
           <div class="field-row">
             <label>太阳方位角 <b id="sunAzimuthVal">315°</b></label>
             <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="315">
@@ -100,7 +108,7 @@
             <button id="btnHumanGenerate">按适宜度生成测试农田 / 城镇</button>
           </div>
           <div class="hint" id="humanStatus">人文叠加默认关闭：关闭时保持 100% 纯自然地理；开启后在河谷平原融合农田并叠加矢量城镇/土路 LOD。</div>
-          <div class="hint" id="webglMeta">RG8 16 位高程 · RGBA 气候/坡度权重 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
+          <div class="hint" id="webglMeta">RG8 16 位高程 · 实时卫星/分层设色/白模 · 长投影 16 步 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
         </div>
         <div class="card">
           <h3>当前工程</h3>
@@ -199,11 +207,11 @@
       <div id="legend"></div>
       <div id="layerPill">
         <span class="pill-label">图层</span>
-        <button data-layer="terrain" class="active">地形</button>
+        <button data-layer="terrain" class="active" title="分层设色地形（烘焙瓦片）">分层设色</button>
         <button data-layer="climate">柯本气候</button>
-        <button data-layer="clay">白模</button>
+        <button data-layer="clay" title="白模雕山（烘焙瓦片）">白模雕山</button>
         <button data-layer="terray">Terray</button>
-        <button data-layer="webgl">实时卫星</button>
+        <button data-layer="webgl" title="WebGL2 实时渲染（实时卫星 / 实时分层设色 / 实时白模）">实时卫星</button>
         <span class="sep"></span>
         <label class="inline-check"><input type="checkbox" id="showOceanPill"><span>洋流</span></label>
         <label class="inline-check"><input type="checkbox" id="showHumanPill"><span>人文</span></label>

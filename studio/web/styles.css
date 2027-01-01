@@ -75,10 +75,13 @@ select{background:#111b27}
 .card h3{font-size:12px;margin:0 0 7px;color:var(--gold);font-weight:700;letter-spacing:.25px;display:flex;align-items:center;justify-content:space-between;gap:6px}
 .card h3 .hint{font-weight:400;font-size:10px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .hint{margin-bottom:4px}
-.layer-buttons{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px}
-.layer-buttons button{font-size:11.5px;padding:5px 6px;text-align:center}
+.layer-buttons{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:7px}
+.layer-buttons button{font-size:10.5px;padding:5px 4px;text-align:center}
 .layer-buttons button.active{background:rgba(217,180,108,.17);border-color:rgba(217,180,108,.55);color:var(--gold2)}
-.layer-buttons button[data-layer="webgl"]{grid-column:1/-1}
+.layer-buttons button[data-layer="webgl"]{grid-column:span 2}
+.style-buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:4px}
+.style-buttons button{font-size:10.5px;padding:5px 3px;text-align:center}
+.style-buttons button.active{background:rgba(127,227,255,.16);border-color:rgba(127,227,255,.58);color:#c9f3ff}
 .webgl-card{border-color:rgba(127,227,255,.22);background:linear-gradient(180deg,rgba(21,45,58,.55),rgba(19,28,39,.94))}
 .webgl-card .hint.warn{color:#f1c2c2}
 .webgl-card .hint.good{color:#b7e5cb}

@@ -14,6 +14,7 @@ before map crop.
 Outputs (default: studio/screenshots/):
     webgl2_v2_before_after_relief.png   same view: 205/38 no long shadow vs 315/20 + 16-step shadow
     webgl2_v2_farmland_and_city.png     human overlay 14x lowland valley + 30x snow inset (zero spill)
+    webgl2_v2_style_modes.png           same view: realtime satellite / hypsometric / clay via uStyleMode
     webgl2_v2_swiftshader_check.png     software-rendering validation capture
 
 Checks (hardware run unless noted):
@@ -24,6 +25,9 @@ Checks (hardware run unless noted):
     * ray-marched long shadow measurably changes the canvas (on vs off)
     * human overlay measurably changes the lowland valley canvas, status shows zero spill
     * human overlay changes the 30x snow canvas by ~0 (zero farmland/town spill on 4,000m snow)
+    * [分层设色] / [白模雕山] layer buttons + 3 realtime style buttons are visible and labelled;
+      clicking 实时分层设色 / 实时白模 switches uStyleMode live, keeps the long shadow active and
+      updates the legend/labels, then restores 实时卫星 cleanly
     * zero pageerror / console error / external network request on both servers
     * real measured FPS (overview / 12x relief / 14x human / 30x snow)
     * SwiftShader: renderer is SwiftShader, canvas not black, no errors
@@ -47,12 +51,13 @@ FONT_CANDIDATES = [
     r"C:\Windows\Fonts\simhei.ttf",
 ]
 VIEW_RELIEF = (-16.0, 36.0)   # rugged snow / rock valley for before/after relief
+VIEW_STYLE = (40.0, -5.0)     # coast + 200m lowland + 4,100m snow peak for the three realtime styles
 VIEW_HUMAN = (53.4, 47.0)     # lowland valley: farmland + towns + dirt roads
 VIEW_SNOW = (-15.75, 50.4)    # 4,000m+ snow ridge: must stay 100% natural
 MAP_UI_IDS = ["legend", "modePill", "plotLabel", "hoverTip", "layerPill", "zoomControls", "progressOverlay"]
 DEFAULTS = {
     "sunAzimuth": 315.0, "sunElev": 20.0, "relief": 1.4, "tileDensity": 1.0,
-    "shadowStrength": 1.0, "macroContrast": 1.0, "humanOverlay": 0.0,
+    "shadowStrength": 1.0, "macroContrast": 1.0, "humanOverlay": 0.0, "styleMode": 0.0,
 }
 
 
@@ -223,10 +228,38 @@ def _check_defaults_and_ui(page, info):
             value: e.value, min: e.min, max: e.max, step: e.step,
             type: e.type, checked: e.checked, text: (e.textContent || '').trim()
         } : null; };
+        const rectOf = (e) => {
+            const r = e.getBoundingClientRect();
+            const cs = getComputedStyle(e);
+            return {
+                text: (e.textContent || '').trim(), x: Math.round(r.x), y: Math.round(r.y),
+                w: Math.round(r.width), h: Math.round(r.height),
+                visible: cs.display !== 'none' && cs.visibility !== 'hidden' &&
+                    parseFloat(cs.opacity || '1') > 0 && r.width > 8 && r.height > 8,
+                inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+            };
+        };
+        const layers = {};
+        document.querySelectorAll('#layerButtons button').forEach((b) => {
+            layers[b.getAttribute('data-layer')] = rectOf(b);
+        });
+        const pill = {};
+        document.querySelectorAll('#layerPill button[data-layer]').forEach((b) => {
+            pill[b.getAttribute('data-layer')] = rectOf(b);
+        });
+        const styles = [];
+        document.querySelectorAll('#webglStyleButtons button').forEach((b) => {
+            const o = rectOf(b);
+            o.style = b.getAttribute('data-style');
+            o.active = b.classList.contains('active');
+            styles.push(o);
+        });
         return {
             sunAzimuth: f('sunAzimuth'), sunElev: f('sunElev'),
             shadowStrength: f('shadowStrength'), macroContrast: f('macroContrast'),
             showHuman: f('showHuman'), btnHumanGenerate: f('btnHumanGenerate'),
+            layers: layers, pill: pill, styles: styles,
+            styleModeVal: (q('styleModeVal') || {}).textContent || '',
             labels: { az: f('sunAzimuthVal'), el: f('sunElevVal'),
                       shadow: f('shadowStrengthVal'), macro: f('macroContrastVal') }
         };
@@ -252,6 +285,34 @@ def _check_defaults_and_ui(page, info):
         raise RuntimeError("shadowStrength label missing: %r" % (ui["labels"],))
     if not (ui["labels"]["macro"]["text"] or "").endswith("×"):
         raise RuntimeError("macroContrast label missing: %r" % (ui["labels"],))
+    # [分层设色] and [白模雕山] layer buttons must be clearly labelled and visible in both switch bars
+    for key, want in (("terrain", "分层设色"), ("clay", "白模雕山")):
+        lb = (ui.get("layers") or {}).get(key)
+        if not lb or lb.get("text") != want:
+            raise RuntimeError("layer button %s label wrong: %r" % (key, lb))
+        if not (lb.get("visible") and lb.get("inView")):
+            raise RuntimeError("layer button %s is not clearly visible: %r" % (key, lb))
+        pb = (ui.get("pill") or {}).get(key)
+        if not pb or pb.get("text") != want:
+            raise RuntimeError("layer pill button %s label wrong: %r" % (key, pb))
+        if not (pb.get("visible") and pb.get("inView")):
+            raise RuntimeError("layer pill button %s is not clearly visible: %r" % (key, pb))
+    styles = ui.get("styles") or []
+    want_styles = ["实时卫星", "实时分层设色", "实时白模"]
+    if len(styles) != 3:
+        raise RuntimeError("expected 3 WebGL style buttons, got %r" % (styles,))
+    for i, (sb, want) in enumerate(zip(styles, want_styles)):
+        if sb.get("text") != want or sb.get("style") != str(i):
+            raise RuntimeError("style button %d wrong: %r" % (i, sb))
+        if not (sb.get("visible") and sb.get("inView")):
+            raise RuntimeError("style button %d is not clearly visible: %r" % (i, sb))
+        if bool(sb.get("active")) != (i == 0):
+            raise RuntimeError("style button default active state wrong: %r" % (styles,))
+    if (ui.get("styleModeVal") or "").strip() != "实时卫星":
+        raise RuntimeError("styleModeVal default label wrong: %r" % (ui.get("styleModeVal"),))
+    if int(float(params.get("styleMode", -1))) != 0 or int(wg.get("style_mode", -1)) != 0:
+        raise RuntimeError("default styleMode must be 0 (satellite): params=%r info=%r" % (
+            params.get("styleMode"), wg.get("style_mode")))
     return {"params": params, "ui": ui}
 
 
@@ -325,6 +386,139 @@ def _human_generate_roundtrip(page):
             "seed0_status": restored["status"]}
 
 
+def _style_modes_check(page, tmp_dir, map_box):
+    """Switch real-time styles (satellite / hypsometric / clay) through real UI clicks
+    and verify each style renders non-blank, differs clearly, keeps the 16-step long
+    shadow active, updates the legend/label and restores satellite cleanly."""
+    _set_params(page, DEFAULTS)
+    _zoom(page, 12, VIEW_STYLE[0], VIEW_STYLE[1])
+    time.sleep(1.0)
+    sat_canvas = _canvas_image(page)
+    sat_stats = _img_stats(sat_canvas)
+    if sat_stats["mean"] < 4.0 or sat_stats["std"] < 6.0:
+        raise RuntimeError("satellite canvas blank before style test: %r" % (sat_stats,))
+    sat_title = page.evaluate("() => (document.getElementById('legendTitle') || {}).textContent || ''")
+    _hide_map_ui(page)
+    time.sleep(0.7)
+    full_s = tmp_dir / "sat_full_tmp.png"
+    page.screenshot(path=str(full_s))
+    sat_map = _crop_map(full_s, map_box, tmp_dir / "sat_map_tmp.png")
+    _show_map_ui(page)
+    time.sleep(0.4)
+    out = {"satellite": {
+        "stats": sat_stats,
+        "legend_title": sat_title,
+        "sat_map": sat_map,
+    }}
+
+    # ---- realtime hypsometric (实时分层设色) ----
+    page.locator('#webglStyleButtons button[data-style="1"]').click()
+    page.wait_for_function(
+        "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
+        " return g && g.ready && g.style_mode === 1 && Number(p.styleMode) === 1; }", timeout=30000)
+    time.sleep(0.8)
+    hyp = _canvas_image(page)
+    hyp_stats = _img_stats(hyp)
+    if hyp_stats["mean"] < 4.0 or hyp_stats["std"] < 6.0:
+        raise RuntimeError("hypsometric canvas blank: %r" % (hyp_stats,))
+    d_sat_hyp = _img_diff_stats(hyp, sat_canvas)
+    if d_sat_hyp["mean"] < 3.0:
+        raise RuntimeError("hypsometric style barely differs from satellite: %r" % (d_sat_hyp,))
+    title_hyp = page.evaluate("() => (document.getElementById('legendTitle') || {}).textContent || ''")
+    if "实时分层设色" not in title_hyp:
+        raise RuntimeError("hypsometric legend title missing: %r" % (title_hyp,))
+    if page.evaluate("() => document.getElementById('styleModeVal').textContent.trim()") != "实时分层设色":
+        raise RuntimeError("styleModeVal not updated for hypsometric")
+    active = page.evaluate("() => Array.from(document.querySelectorAll('#webglStyleButtons button.active')).map(b => b.getAttribute('data-style'))")
+    if active != ["1"]:
+        raise RuntimeError("style button active state wrong (hypsometric): %r" % (active,))
+    _set_params(page, {"shadowStrength": 0.0})
+    time.sleep(0.6)
+    hyp_sh = _img_diff_stats(hyp, _canvas_image(page))
+    _set_params(page, {"shadowStrength": 1.0})
+    time.sleep(0.6)
+    if hyp_sh["mean"] < 0.1 or hyp_sh["changed_frac"] < 0.003:
+        raise RuntimeError("long shadow not effectful in hypsometric style: %r" % (hyp_sh,))
+    fps_hyp = _measure_fps(page, 800)
+    if fps_hyp < 24.0:
+        raise RuntimeError("hypsometric FPS too low: %.1f" % (fps_hyp,))
+    _hide_map_ui(page)
+    time.sleep(0.7)
+    full_h = tmp_dir / "hyp_full_tmp.png"
+    page.screenshot(path=str(full_h))
+    hyp_map = _crop_map(full_h, map_box, tmp_dir / "hyp_map_tmp.png")
+    _show_map_ui(page)
+    time.sleep(0.4)
+
+    # ---- realtime clay sculpt (实时白模) ----
+    page.locator('#webglStyleButtons button[data-style="2"]').click()
+    page.wait_for_function(
+        "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
+        " return g && g.ready && g.style_mode === 2 && Number(p.styleMode) === 2; }", timeout=30000)
+    time.sleep(0.8)
+    clay = _canvas_image(page)
+    clay_stats = _img_stats(clay)
+    if clay_stats["mean"] < 4.0 or clay_stats["std"] < 6.0:
+        raise RuntimeError("clay canvas blank: %r" % (clay_stats,))
+    d_sat_clay = _img_diff_stats(clay, sat_canvas)
+    d_hyp_clay = _img_diff_stats(clay, hyp)
+    if d_sat_clay["mean"] < 3.0 or d_hyp_clay["mean"] < 3.0:
+        raise RuntimeError("clay style barely differs: sat=%r hyp=%r" % (d_sat_clay, d_hyp_clay))
+    title_clay = page.evaluate("() => (document.getElementById('legendTitle') || {}).textContent || ''")
+    if "实时白模雕山" not in title_clay:
+        raise RuntimeError("clay legend title missing: %r" % (title_clay,))
+    if page.evaluate("() => document.getElementById('styleModeVal').textContent.trim()") != "实时白模":
+        raise RuntimeError("styleModeVal not updated for clay")
+    active = page.evaluate("() => Array.from(document.querySelectorAll('#webglStyleButtons button.active')).map(b => b.getAttribute('data-style'))")
+    if active != ["2"]:
+        raise RuntimeError("style button active state wrong (clay): %r" % (active,))
+    _set_params(page, {"shadowStrength": 0.0})
+    time.sleep(0.6)
+    clay_sh = _img_diff_stats(clay, _canvas_image(page))
+    _set_params(page, {"shadowStrength": 1.0})
+    time.sleep(0.6)
+    if clay_sh["mean"] < 0.1 or clay_sh["changed_frac"] < 0.003:
+        raise RuntimeError("long shadow not effectful in clay style: %r" % (clay_sh,))
+    fps_clay = _measure_fps(page, 800)
+    if fps_clay < 24.0:
+        raise RuntimeError("clay FPS too low: %.1f" % (fps_clay,))
+    _hide_map_ui(page)
+    time.sleep(0.7)
+    full_c = tmp_dir / "clay_full_tmp.png"
+    page.screenshot(path=str(full_c))
+    clay_map = _crop_map(full_c, map_box, tmp_dir / "clay_map_tmp.png")
+    _show_map_ui(page)
+    time.sleep(0.4)
+
+    # ---- back to realtime satellite ----
+    page.locator('#webglStyleButtons button[data-style="0"]').click()
+    page.wait_for_function(
+        "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
+        " return g && g.ready && g.style_mode === 0 && Number(p.styleMode) === 0; }", timeout=30000)
+    time.sleep(0.8)
+    sat_back = _img_diff_stats(_canvas_image(page), sat_canvas)
+    if sat_back["mean"] > 0.5:
+        raise RuntimeError("satellite style did not restore cleanly: %r" % (sat_back,))
+    if page.evaluate("() => document.getElementById('styleModeVal').textContent.trim()") != "实时卫星":
+        raise RuntimeError("styleModeVal not restored to satellite")
+    active = page.evaluate("() => Array.from(document.querySelectorAll('#webglStyleButtons button.active')).map(b => b.getAttribute('data-style'))")
+    if active != ["0"]:
+        raise RuntimeError("style button active state wrong after restore: %r" % (active,))
+
+    out.update({
+        "hypsometric": {
+            "stats": hyp_stats, "diff_vs_satellite": d_sat_hyp, "shadow_diff": hyp_sh,
+            "fps": fps_hyp, "legend_title": title_hyp, "map": hyp_map,
+        },
+        "clay": {
+            "stats": clay_stats, "diff_vs_satellite": d_sat_clay, "diff_vs_hypsometric": d_hyp_clay,
+            "shadow_diff": clay_sh, "fps": fps_clay, "legend_title": title_clay, "map": clay_map,
+        },
+        "restore_satellite_diff": sat_back,
+    })
+    return out
+
+
 def _capture_hardware(p, edge, base_url, tmp_dir):
     viewport = {"width": 1600, "height": 1000}
     browser, page, bag, info = _open_webgl_page(
@@ -385,6 +579,12 @@ def _capture_hardware(p, edge, base_url, tmp_dir):
         results["after_map_stats"] = _img_stats(Image.open(after_map))
         _show_map_ui(page)
         time.sleep(0.4)
+
+        # ---- realtime styles: satellite / hypsometric / clay on the same 12x view ----
+        styles = _style_modes_check(page, tmp_dir, map_box)
+        results["styles"] = styles
+        results["fps_hypsometric_12x"] = styles["hypsometric"]["fps"]
+        results["fps_clay_12x"] = styles["clay"]["fps"]
 
         # ---- 14x human lowland valley: off vs on diff, status, main screenshot ----
         _zoom(page, 14, VIEW_HUMAN[0], VIEW_HUMAN[1])
@@ -454,7 +654,8 @@ def _capture_hardware(p, edge, base_url, tmp_dir):
             cs = results[key]
             if cs["mean"] < 4.0 or cs["std"] < 6.0:
                 raise RuntimeError("canvas looks blank (%s): %r" % (key, cs))
-        for key in ("fps_overview", "fps_relief_12x", "fps_human_14x", "fps_snow_30x"):
+        for key in ("fps_overview", "fps_relief_12x", "fps_hypsometric_12x", "fps_clay_12x",
+                    "fps_human_14x", "fps_snow_30x"):
             if results[key] < 24.0:
                 raise RuntimeError("hardware FPS too low (%s = %.1f)" % (key, results[key]))
         _assert_clean_bag(bag, "hardware")
@@ -594,6 +795,48 @@ def _compose_human(human_full, snow_map, out_path, hw):
             "high_altitude_human_pixels": bad_high, "steep_human_pixels": bad_steep}
 
 
+def _compose_styles(styles, out_path):
+    sat_fps = float(styles.get("sat_fps", 0.0))
+    hw = styles.get("hardware") or {}
+    panels = [
+        ("实时卫星（Hex-Tiling 微材质）", "315°/20° · 长投影 1.00× · 实测 %.1f FPS" % sat_fps,
+         (255, 232, 170), styles["satellite"]["sat_map"]),
+        ("实时分层设色（16 位高程无阶梯）", "315°/20° · 长投影 1.00× · 实测 %.1f FPS" % styles["hypsometric"]["fps"],
+         (190, 226, 250), styles["hypsometric"]["map"]),
+        ("实时白模雕山（16 位高程 + 长投影）", "315°/20° · 长投影 1.00× · 实测 %.1f FPS" % styles["clay"]["fps"],
+         (235, 220, 200), styles["clay"]["map"]),
+    ]
+    pw = 640
+    gap = 14
+    header = 92
+    footer = 60
+    canvas = Image.new("RGB", (pw * 3 + gap * 2, pw + header + footer), (10, 16, 24))
+    d = ImageDraw.Draw(canvas)
+    f_title = _font(21)
+    f_sub = _font(16)
+    f_foot = _font(17)
+    for i, (title, sub, accent, path) in enumerate(panels):
+        x = i * (pw + gap)
+        im = _fit_side_by_side(Image.open(path).convert("RGB"), pw)
+        canvas.paste(im, (x, header))
+        d.rectangle([x + 8, header - 4, x + 14, header + pw], fill=accent)
+        d.text((x + 16, 14), title, fill=accent, font=f_title)
+        d.text((x + 16, 52), sub, fill=(168, 196, 218), font=f_sub)
+    renderer = _short_renderer(hw.get("renderer"))
+    foot = ("同机位 (%.1f°, %.1f°) @ 12× · 同一 shader 通过 uStyleMode 实时切换 · 16 步长投影 · "
+            "长投影开关差分 分层 %.2f / 白模 %.2f · 零 pageerror / 零外网请求 · %s" % (
+                VIEW_STYLE[0], VIEW_STYLE[1],
+                styles["hypsometric"]["shadow_diff"]["mean"], styles["clay"]["shadow_diff"]["mean"], renderer))
+    d.text((16, header + pw + 18), foot, fill=(188, 202, 214), font=f_foot)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out_path)
+    return {"file": out_path.name, "bytes": out_path.stat().st_size,
+            "fps_satellite": sat_fps, "fps_hypsometric": styles["hypsometric"]["fps"],
+            "fps_clay": styles["clay"]["fps"],
+            "shadow_diff_hypsometric": styles["hypsometric"]["shadow_diff"],
+            "shadow_diff_clay": styles["clay"]["shadow_diff"]}
+
+
 def _capture_swiftshader(p, edge, base_url, out_dir):
     viewport = {"width": 1280, "height": 800}
     browser, page, bag, info = _open_webgl_page(
@@ -697,13 +940,26 @@ def main():
         farmland_path = out_dir / "webgl2_v2_farmland_and_city.png"
         summary["farmland_composite"] = _compose_human(
             hw["human_full"], hw["snow_map"], farmland_path, hw)
+        style_path = out_dir / "webgl2_v2_style_modes.png"
+        styles_in = dict(hw["styles"])
+        styles_in["sat_fps"] = hw["fps_relief_12x"]
+        styles_in["hardware"] = hw["hardware"]
+        summary["style_modes_composite"] = _compose_styles(styles_in, style_path)
 
         summary["hardware"] = hw["hardware"]
         summary["fps"] = {
             "overview": round(hw["fps_overview"], 1),
             "relief_12x": round(hw["fps_relief_12x"], 1),
+            "hypsometric_12x": round(hw["fps_hypsometric_12x"], 1),
+            "clay_12x": round(hw["fps_clay_12x"], 1),
             "human_14x": round(hw["fps_human_14x"], 1),
             "snow_30x": round(hw["fps_snow_30x"], 1),
+        }
+        summary["styles"] = {
+            "satellite": {k: v for k, v in hw["styles"]["satellite"].items() if k != "sat_map"},
+            "hypsometric": {k: v for k, v in hw["styles"]["hypsometric"].items() if k != "map"},
+            "clay": {k: v for k, v in hw["styles"]["clay"].items() if k != "map"},
+            "restore_satellite_diff": hw["styles"]["restore_satellite_diff"],
         }
         summary["shadow_diff"] = hw["shadow_diff"]
         summary["human"] = hw["human"]

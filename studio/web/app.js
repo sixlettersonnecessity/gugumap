@@ -40,7 +40,7 @@
     terrainLastDab: null,
     tileImgs: new Map(),
     renderQueued: false,
-    webglParams: { sunAzimuth: 315, sunElev: 20, relief: 1.4, tileDensity: 1.0, shadowStrength: 1.0, macroContrast: 1.0, humanOverlay: 0 },
+    webglParams: { sunAzimuth: 315, sunElev: 20, relief: 1.4, tileDensity: 1.0, shadowStrength: 1.0, macroContrast: 1.0, humanOverlay: 0, styleMode: 0 },
     glCtrl: null,
     webglRaf: 0,
     webglStatusAt: 0,
@@ -321,6 +321,7 @@
   }
   function drawHumanVectors(ctx) {
     if (!App.showHuman || !App.state) return;
+    if (Math.round(Number(App.webglParams.styleMode || 0)) === 2) return;
     var hv = App.humanVectors || {};
     var towns = hv.towns || [];
     var roads = hv.roads || [];
@@ -668,24 +669,47 @@
     var body = '';
     if (App.layer === 'webgl') {
       box.classList.add('lgClimate');
-      title = '实时卫星 (WebGL2) · Hex-Tiling + Height-Blend';
+      var styleMode = Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0))));
+      title = (styleMode === 1 ? '实时分层设色 (WebGL2) · 16 位高程 + 长投影'
+        : (styleMode === 2 ? '实时白模雕山 (WebGL2) · 16 位高程 + 长投影'
+          : '实时卫星 (WebGL2) · Hex-Tiling + Height-Blend'));
       var wi = (App.glCtrl && App.glCtrl.getInfo) ? App.glCtrl.getInfo() : null;
-      body += '<div class="lgDesc">WebGL2 实时着色：Hex-Tiling 六边形网格 3 次随机旋转/偏移采样并保对比度/亮度融合；材质按微高度竞争性陡峭混合（窄 contrast 窗口）。底层 RG8 16 位高程 + Canvas2D 顶层矢量河网/洋流/经纬网共用同一相机变换。</div>';
-      body += '<div class="lgRow"><span class="sw" style="background:#132d4a"></span><span class="lgName">洋底 / 大陆架（ocean_bed）</span></div>';
-      body += '<div class="lgRow"><span class="sw" style="background:#7fb069"></span><span class="lgName">温带冲积平原 / 草地（plains_fertile）</span></div>';
-      body += '<div class="lgRow"><span class="sw" style="background:#2f6f48"></span><span class="lgName">森林微冠层（forest_canopy）</span></div>';
-      body += '<div class="lgRow"><span class="sw" style="background:#c79a5b"></span><span class="lgName">干旱草原 / 砂砾（steppe_arid）</span></div>';
-      body += '<div class="lgRow"><span class="sw" style="background:#6d7478"></span><span class="lgName">高山花岗岩（rock_alpine）</span></div>';
-      body += '<div class="lgRow"><span class="sw" style="background:#f4f8fb"></span><span class="lgName">积雪 / 风雪纹（snow_ice）</span></div>';
-      if (App.showHuman) {
-        body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（farmland_patchwork · 仅适宜河谷）</span></div>';
+      if (styleMode === 1) {
+        body += '<div class="lgDesc">实时分层设色：连续高程/水深色带（无阶梯渐变）+ RG8 16 位高程宏观法线 + 16 步定向长投影 + 多半径山谷 AO；太阳方位角/高度角/起伏/长投影/宏观对比与 315°/20° 默认光照全部实时联动。</div>';
+        body += '<div class="lgGrad"></div><div class="lgTicks"><span>-3200m</span><span>海面 0</span><span>1500m</span><span>4200m+</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#8fbf6f"></span><span class="lgName">0–250m 低地绿 / 湿润海岸</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#c2c478"></span><span class="lgName">250–800m 黄绿 / 淡赭</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#ccb070"></span><span class="lgName">800–1500m 暖赭</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#a6805c"></span><span class="lgName">1500–2400m 棕黄</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#948a85"></span><span class="lgName">2400–3300m 高山灰</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#f2f5fa"></span><span class="lgName">3300–4200m+ 雪白</span></div>';
+        if (App.showHuman) {
+          body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（仅低地河谷，色带内轻度融合）</span></div>';
+        }
+      } else if (styleMode === 2) {
+        body += '<div class="lgDesc">实时白模雕山：暖白石膏山体 + 深石板蓝灰海面，由 RG8 16 位高程连续宏观法线、16 步定向长投影与多半径山谷 AO 雕刻立体感；太阳方位角/高度角/起伏/长投影/宏观对比实时拖动。</div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#e6dfd1"></span><span class="lgName">暖白石膏山体（clay sculpt）</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#28313a"></span><span class="lgName">深石板蓝灰海面 / 湖泊</span></div>';
+        body += '<div class="lgDesc" style="color:#b9c7d4">白模雕山为纯自然雕塑模式，不叠加人文农田/城镇层。</div>';
+      } else {
+        body += '<div class="lgDesc">WebGL2 实时着色：Hex-Tiling 六边形网格 3 次随机旋转/偏移采样并保对比度/亮度融合；材质按微高度竞争性陡峭混合（窄 contrast 窗口）。底层 RG8 16 位高程 + Canvas2D 顶层矢量河网/洋流/经纬网共用同一相机变换。</div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#132d4a"></span><span class="lgName">洋底 / 大陆架（ocean_bed）</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#7fb069"></span><span class="lgName">温带冲积平原 / 草地（plains_fertile）</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#2f6f48"></span><span class="lgName">森林微冠层（forest_canopy）</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#c79a5b"></span><span class="lgName">干旱草原 / 砂砾（steppe_arid）</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#6d7478"></span><span class="lgName">高山花岗岩（rock_alpine）</span></div>';
+        body += '<div class="lgRow"><span class="sw" style="background:#f4f8fb"></span><span class="lgName">积雪 / 风雪纹（snow_ice）</span></div>';
+        if (App.showHuman) {
+          body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（farmland_patchwork · 仅适宜河谷）</span></div>';
+        }
       }
       body += '<div class="lgDesc">太阳方位角 ' + Math.round(App.webglParams.sunAzimuth) + '° · 高度角 ' +
         Math.round(App.webglParams.sunElev) + '° · 起伏 ' + Number(App.webglParams.relief).toFixed(2) +
         '× · 长投影 ' + Number(App.webglParams.shadowStrength).toFixed(2) +
         '× · 宏观对比 ' + Number(App.webglParams.macroContrast).toFixed(2) +
-        '× · 平铺密度 ' + Number(App.webglParams.tileDensity).toFixed(2) + '×</div>';
-      if (App.showHuman) {
+        '× · 风格 ' + ['实时卫星', '实时分层设色', '实时白模'][styleMode] +
+        ' · 平铺密度 ' + Number(App.webglParams.tileDensity).toFixed(2) + '×</div>';
+      if (App.showHuman && styleMode !== 2) {
         var hs = App.humanStats;
         body += '<div class="lgDesc" style="color:#f0cf9b">人文叠加：' +
           (hs ? ('耕地占陆地 ' + ((hs.farm_fraction_of_land || 0) * 100).toFixed(1) + '% · 城镇 ' +
@@ -694,7 +718,7 @@
             ' 像素（仅在低地河谷融合，雪山/峭壁零误铺）')
             : '加载人文掩膜…') + '</div>';
       }
-      if (wi && wi.ready) {
+      if (wi && wi.ready && styleMode !== 2) {
         body += '<div class="lgDesc" style="color:#9bdcf7">' +
           (wi.climate_fallback ? '当前工程未重算气候：湿润/温度权重由纬度、高程、河谷回退生成；重算后自动切换真实气候带与雨影。'
             : '权重来自工程气候场：湿润度 / 归一化温度 / 宏观坡度 / 林草权重，实时跟随气候带与雨影变化。') + '</div>';
@@ -1129,6 +1153,7 @@
     App.showOcean = false;
     App.showHuman = false;
     App.webglParams.humanOverlay = 0;
+    App.webglParams.styleMode = 0;
     App.humanVectors = { towns: [], roads: [] };
     App.humanStats = null;
     hideHover();
@@ -1139,6 +1164,7 @@
     if ($('showHumanPill')) $('showHumanPill').checked = false;
     $('showRivers').checked = App.showRivers;
     applyState(st, opts || {});
+    syncWebglControls();
     renderHumanStatus();
     if (st.has_climate) fetchStreamlines();
     // default override form coords if none
@@ -1302,6 +1328,16 @@
       $('macroContrast').value = String(p.macroContrast);
       $('macroContrastVal').textContent = Number(p.macroContrast).toFixed(2) + '×';
     }
+    var sm = Math.max(0, Math.min(2, Math.round(Number(p.styleMode || 0))));
+    if ($('webglStyleButtons')) {
+      var sbs = document.querySelectorAll('#webglStyleButtons button');
+      for (var i = 0; i < sbs.length; i++) {
+        sbs[i].classList.toggle('active', Number(sbs[i].getAttribute('data-style')) === sm);
+      }
+    }
+    if ($('styleModeVal')) {
+      $('styleModeVal').textContent = ['实时卫星', '实时分层设色', '实时白模'][sm];
+    }
   }
   function setWebglParams(patch) {
     if (!patch) return Object.assign({}, App.webglParams);
@@ -1313,6 +1349,7 @@
     if (patch.tileDensity !== undefined) p.tileDensity = Math.max(0.5, Math.min(4.0, Number(patch.tileDensity)));
     if (patch.shadowStrength !== undefined) p.shadowStrength = Math.max(0.0, Math.min(1.5, Number(patch.shadowStrength)));
     if (patch.macroContrast !== undefined) p.macroContrast = Math.max(0.4, Math.min(2.0, Number(patch.macroContrast)));
+    if (patch.styleMode !== undefined) p.styleMode = Math.max(0, Math.min(2, Math.round(Number(patch.styleMode) || 0)));
     if (patch.humanOverlay !== undefined) {
       App.showHuman = !!Number(patch.humanOverlay);
       p.humanOverlay = App.showHuman ? 1 : 0;
@@ -1337,7 +1374,7 @@
     }
     var c = App.glCtrl;
     if (!c) {
-      el.textContent = '未启用：点击 [实时卫星 (WebGL2)] 进入 Hex-Tiling + Height-Blend 实时着色。';
+      el.textContent = '未启用：点击 [实时卫星 (WebGL2)] 进入实时卫星 / 实时分层设色 / 实时白模着色。';
       el.classList.remove('warn', 'good');
       return;
     }
@@ -1358,7 +1395,7 @@
         meta.textContent = 'RG8 16 位 · 步长 ' + Number(info.height_step_m).toFixed(3) +
           ' m · 最大往返误差 ' + Number(info.max_roundtrip_error_m).toFixed(3) +
           ' m · 贴图 ' + info.texture_width + '×' + info.texture_height +
-          ' · ' + info.materials + ' 组微材质 · 长投影 12 步 · 人文城镇 ' +
+          ' · ' + info.materials + ' 组微材质 · 长投影 16 步 · 实时卫星/分层设色/白模 · 人文城镇 ' +
           ((info.human_stats && info.human_stats.towns) || 0) + ' 座';
       }
     } else {
@@ -2131,6 +2168,15 @@
     if ($('btnHumanGenerate')) {
       $('btnHumanGenerate').addEventListener('click', function () { generateHuman(); });
     }
+    if ($('webglStyleButtons')) {
+      document.querySelectorAll('#webglStyleButtons button').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var n = parseInt(b.getAttribute('data-style'), 10) || 0;
+          setWebglParams({ styleMode: n });
+          if (App.layer !== 'webgl') setLayer('webgl');
+        });
+      });
+    }
 
     $('zoomIn').addEventListener('click', function () {
       if (!App.state) return;
@@ -2396,6 +2442,7 @@
       setWebglParams: setWebglParams,
       setSun: function (az, el) { return setWebglParams({ sunAzimuth: az, sunElev: el }); },
       setHumanOverlay: setHumanOverlay,
+      setStyleMode: function (n) { return setWebglParams({ styleMode: n }); },
       generateHuman: generateHuman,
       getHuman: function () {
         return { show: App.showHuman, stats: App.humanStats, vectors: App.humanVectors };
