@@ -1,0 +1,136 @@
+{
+  "schema": "geoeditor-webgl-materials-v1.0",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+  "source_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
+  "materials": [
+    {
+      "id": "plains_fertile",
+      "name": "温带冲积平原 / 草地 / 农田斑驳肌理",
+      "desc": "温带冲积平原、牧场与农田斑驳肌理",
+      "albedo": "plains_fertile_albedo.png",
+      "micro_height": "plains_fertile_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 11,
+        "lon": 33.0,
+        "lat": 49.0
+      },
+      "mean_rgb": [
+        54.8,
+        112.9,
+        75.2
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    },
+    {
+      "id": "forest_canopy",
+      "name": "温润针阔叶森林深层微冠层肌理",
+      "desc": "湿润森林深层微冠层（树冠颗粒与林隙）",
+      "albedo": "forest_canopy_albedo.png",
+      "micro_height": "forest_canopy_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 12,
+        "lon": -62.0,
+        "lat": -3.5
+      },
+      "mean_rgb": [
+        35.4,
+        108.7,
+        79.1
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    },
+    {
+      "id": "steppe_arid",
+      "name": "干旱草原 / 暖赭黄土与冲积砂砾",
+      "desc": "干旱草原、暖赭黄土与冲积砂砾",
+      "albedo": "steppe_arid_albedo.png",
+      "micro_height": "steppe_arid_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 11,
+        "lon": 100.0,
+        "lat": 43.0
+      },
+      "mean_rgb": [
+        181.2,
+        130.2,
+        82.0
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    },
+    {
+      "id": "rock_alpine",
+      "name": "高山花岗岩峭壁 / 深凉灰褐碎石",
+      "desc": "高山花岗岩峭壁、岩脊与深凉灰褐碎石",
+      "albedo": "rock_alpine_albedo.png",
+      "micro_height": "rock_alpine_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 12,
+        "lon": 7.66,
+        "lat": 45.98
+      },
+      "mean_rgb": [
+        99.4,
+        105.7,
+        106.0
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    },
+    {
+      "id": "snow_ice",
+      "name": "洁白积雪 / 微风雪纹",
+      "desc": "高明度低饱和积雪与微风雪纹",
+      "albedo": "snow_ice_albedo.png",
+      "micro_height": "snow_ice_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 11,
+        "lon": -73.5,
+        "lat": -49.5
+      },
+      "mean_rgb": [
+        239.5,
+        241.9,
+        243.1
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    },
+    {
+      "id": "ocean_bed",
+      "name": "深海沉积 / 玄武岩洋底微纹",
+      "desc": "深海沉积与玄武岩洋底微纹（叠加深海藏青与大陆架）",
+      "albedo": "ocean_bed_albedo.png",
+      "micro_height": "ocean_bed_micro_height.png",
+      "size": 512,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 11,
+        "lon": -78.5,
+        "lat": 25.0
+      },
+      "mean_rgb": [
+        29.6,
+        59.9,
+        86.6
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    }
+  ],
+  "total_bytes": 4968317
+}
