@@ -1,0 +1,95 @@
+{
+  "task": "XUZHI-SOIL-001 · 学术高配版土壤与地质推理系统",
+  "branch": "feat/studio-soil-system",
+  "base_commit": "9c8cfb5",
+  "scope": "仅 studio/ 目录（engine/ 与正式目录未改动）",
+  "modules": {
+    "core": [
+      "studio/core/geology.py",
+      "studio/core/soil.py"
+    ],
+    "ui": [
+      "studio/web/index.html",
+      "studio/web/app.js",
+      "studio/web/styles.css",
+      "studio/web/state_machine.js"
+    ],
+    "api": [
+      "studio/server.py",
+      "studio/core/render.py"
+    ],
+    "tests": [
+      "studio/tests/test_soil_system.py",
+      "studio/tests/e2e_browser.py"
+    ],
+    "scripts": [
+      "studio/scripts/validate_soil_earth.py"
+    ]
+  },
+  "pipeline": {
+    "step1_hydrology": "TWI (Beven & Kirkby 1979) + HAND (Nobre et al. 2011)；D8 最陡度量下降汇流，rivers.geojson 强制并入排水网络；坡度/曲率按真实纬度 cos(lat) 换算米距",
+    "step2_parent_anthro": "5 类母质/基岩 + 4 类人类改造标签；权威数据为 projects/<name>/soil_overrides.json（笔刷列表）+ parent_material.bin（可再生缓存）；气候重算只清缓存，绝不写这两个文件",
+    "step3_fuzzy": "SoLIM 式加权几何均值模糊隶属度（梯形/钟形/S 形），11 因子：elevation / slope / curv_profile / twi / hand / mat / map / aridity / seasonality / cold + parent_material + anthro_tag；17 类 WRB 2022 精选土类，归一化 sum = 1.0",
+    "step4_output": "dominant_soil + Top-3 伴生占比 + 归一化 Shannon 熵；6 项连续属性（有机质 0–40、肥力 0–100、pH 4.0–9.2、砂/粉/粘严格守恒 sum=100、土层 10–220 cm、盐分 0–1、排水 0–1）零 NaN；成矿概率 4 层（metal_base / metal_precious / coal_clay_lime / salt，0–1，标注 GEOLOGICAL_PROBABILITY）",
+    "working_grid": "≤560 列 block mean 工作网格；4096×1792 → 512×224（factor 8）"
+  },
+  "data_discipline": {
+    "PHYS_INFERRED": "地形 + 气候推理值",
+    "MANUAL_OVERRIDE": "手刷母质 / 人类改造标签",
+    "AUTO_INFERRED": "自动推断的母质与改造标签",
+    "GEOLOGICAL_PROBABILITY": "成矿概率，非事实断言",
+    "empty_state": "无 climate_output/ 时返回 available=false + reason=请先重算气候，不伪造数据、不产生 NaN"
+  },
+  "timings_ms": {
+    "SOIL.compute cold (4096x1792 → 512x224)": 1240,
+    "GET /api/soil (冷启动)": 1611,
+    "GET /api/soil/legend": 50,
+    "POST /api/soil/refresh (应用并刷新土壤)": 1722,
+    "GET /api/tile?kind=soil_class": 36,
+    "GET /api/tile?kind=soil_fertility": 51,
+    "GET /api/tile?kind=soil_parent": 32,
+    "GET /api/tile?kind=soil_mineral": 42,
+    "GET /api/tile?kind=soil_entropy": 57,
+    "hydrology (TWI/HAND/D8)": 140
+  },
+  "soil_land_share_pct": {
+    "灰化土 Podzols": 19.9,
+    "荒漠风沙土 Arenosols": 19.57,
+    "火山灰土 Andosols": 14.57,
+    "钙积土 Calcisols": 14.33,
+    "黑钙土 / 黑土 Chernozem": 10.2,
+    "棕壤 / 淋溶土 Luvisols": 4.35,
+    "盐碱土 Solonchaks": 3.2,
+    "砖红壤 Ferralsols": 2.59,
+    "潜育土 Gleysols": 2.33,
+    "人为改造土 Anthrosols": 2.03,
+    "泥炭土 Histosols": 1.96,
+    "变性土 Vertisols": 1.62,
+    "永冻 / 苔原土 Cryosols": 1.21,
+    "栗钙土 Kastanozems": 1.14,
+    "山地石质薄土 Leptosols": 0.63,
+    "冲积土 Fluvisols": 0.37
+  },
+  "parent_land_share_pct": {
+    "石灰岩 / 碳酸盐岩 limestone_carbonate": 63.46,
+    "蒸发盐岩 / 内流盐盆 evaporite_basin": 22.52,
+    "冲积沉积 / 风成黄土 sedimentary_loess": 12.16,
+    "玄武岩 / 火山灰 basalt_volcanic": 1.86,
+    "花岗岩 / 硅质酸性岩 granite_acid": 0
+  },
+  "tests": {
+    "studio/tests/test_soil_system.py": "5 passed (TWI/HAND 河谷 vs 山脊 / 隶属度归一化+质地守恒+熵零 NaN / 母质与人类改造效应 + 模拟气候重算后 100% 保留 / 成矿概率边界 / 无气候数据优雅空态)"
+  },
+  "screenshots": [
+    "studio/screenshots/soil_01_wrb_overview.png",
+    "studio/screenshots/soil_02_fertility_and_probe.png",
+    "studio/screenshots/soil_03_basalt_brush_effect.png",
+    "studio/screenshots/soil_04_mineral_layer.png"
+  ],
+  "notes": [
+    "TWI 在行星尺度网格上会饱和，故模糊推理改用本图相对湿度（p2–p98 归一）与带符号曲率（-1–1），物理 TWI 仍在探查卡按原值显示。",
+    "气候场在 ≤560 列工作网格上用与全分辨率同源的降尺度代码计算（口径一致，全分辨率需 33 s，工作网格 1.2 s）。",
+    "工作网格为 block mean，坡度被平滑，母质自动推断以岩相与干旱度为主，花岗岩需手刷。",
+    "正式工程 gross_world / terra_nova 未被写入；全部验证在沙盒 a_soil_demo（gross_world 副本）完成。"
+  ]
+}

@@ -44,6 +44,18 @@
           <label class="inline-check"><input type="checkbox" id="showHumanPill" data-testid="toggle-human"><span>人文</span></label>
           <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
         </div>
+        <span class="sep"></span>
+        <div class="analysis-pill" id="soilLayerPill">
+          <button id="btnSoilLayer" data-testid="btn-soil-layer" title="分析图层（土壤 / 地质推理）" aria-haspopup="true" aria-expanded="false">分析图层 ▾</button>
+          <div class="analysis-menu hidden" id="soilLayerMenu" data-testid="soil-layer-menu">
+            <button data-soil-layer="" data-testid="soil-layer-none" class="active">无（常规视图）</button>
+            <button data-soil-layer="class" data-testid="soil-layer-class">土壤类型（WRB 17 类）</button>
+            <button data-soil-layer="fertility" data-testid="soil-layer-fertility">自然肥力（0–100）</button>
+            <button data-soil-layer="parent" data-testid="soil-layer-parent">母质基岩（5 类）</button>
+            <button data-soil-layer="mineral" data-testid="soil-layer-mineral">成矿概率（金属/煤石/盐）</button>
+            <button data-soil-layer="entropy" data-testid="soil-layer-entropy">土壤不确定性（熵）</button>
+          </div>
+        </div>
         <button id="btnPillOverflow" data-testid="pill-overflow" title="更多叠加选项" aria-haspopup="true" aria-expanded="false">⋯</button>
       </div>
       <div id="zoomControls" class="ui-chrome" data-testid="zoom-controls">
@@ -102,6 +114,7 @@
         <button class="mode-btn rail-btn" data-mode="river" id="modeRiver" data-testid="mode-river" data-key="3" title="3 · 河道编辑（点击空白绝不触发地形雕刻）" aria-pressed="false"><span class="ico">〰</span><span class="rail-key">3</span></button>
         <button class="mode-btn rail-btn" data-mode="human" id="modeHuman" data-testid="mode-human" data-key="4" title="4 · 人文编辑（测试农田 / 城镇，仅低地河谷）" aria-pressed="false"><span class="ico">🏙</span><span class="rail-key">4</span></button>
         <button class="mode-btn rail-btn" data-mode="override" id="modeOverride" data-testid="mode-override" data-key="5" title="5 · 气候覆写（人工温降与降水覆写）" aria-pressed="false"><span class="ico">🌡</span><span class="rail-key">5</span></button>
+        <button class="mode-btn rail-btn" data-mode="soil" id="modeSoil" data-testid="mode-soil" data-key="6" title="6 · 地质与土壤（刷母质基岩 / 人类改造标签）" aria-pressed="false"><span class="ico">🪨</span><span class="rail-key">6</span></button>
         <span class="rail-sep"></span>
         <button id="btnLightCard" class="rail-util" data-testid="btn-light-card" title="光照与起伏卡（L）" aria-pressed="false">💡</button>
         <button id="btnShortcuts" class="rail-util" data-testid="btn-shortcuts" title="快捷键帮助（?）">?</button>
@@ -147,7 +160,7 @@
             </div>
           </div>
           <div id="toolCardWrap" class="tool-card-wrap">
-            <div class="panel-title">工具卡 <span class="hint">1–5 切换 · Esc 回浏览</span></div>
+            <div class="panel-title">工具卡 <span class="hint">1–6 切换 · Esc 回浏览</span></div>
 
           <div id="panelBrowse" class="mode-panel">
             <div class="card">
@@ -266,6 +279,35 @@
             </div>
           </div>
 
+          <div id="panelSoil" class="mode-panel hidden" data-testid="panel-soil">
+            <div class="card">
+              <h3>地质与土壤 <span class="hint">母质 / 人类改造</span></h3>
+              <div class="hint">在地图上刷涂母质基岩与人类改造标签；母质与标签独立保存在工程目录（parent_material.bin + soil_overrides.json），重算气候或重跑 uuz 引擎都不会覆盖。</div>
+              <div class="brush-grid" id="soilParentButtons" data-testid="soil-parent-buttons">
+                <button data-soil-parent="granite_acid" data-testid="soil-parent-granite">🪨 花岗岩</button>
+                <button data-soil-parent="limestone_carbonate" data-testid="soil-parent-limestone">🦴 石灰岩</button>
+                <button data-soil-parent="basalt_volcanic" data-testid="soil-parent-basalt">🌋 玄武岩</button>
+                <button data-soil-parent="sedimentary_loess" data-testid="soil-parent-loess">🏜 沉积黄土</button>
+                <button data-soil-parent="evaporite_basin" data-testid="soil-parent-evaporite">🧂 蒸发盐盆</button>
+              </div>
+              <div class="brush-grid" id="soilAnthroButtons" data-testid="soil-anthro-buttons">
+                <button data-soil-anthro="none" class="active" data-testid="soil-anthro-none">无改造</button>
+                <button data-soil-anthro="irrigated_paddy" data-testid="soil-anthro-paddy">🌾 灌溉稻田</button>
+                <button data-soil-anthro="salinized" data-testid="soil-anthro-salinized">🧂 次生盐碱</button>
+                <button data-soil-anthro="deforested_karst" data-testid="soil-anthro-karst">🥀 砍伐石漠</button>
+              </div>
+              <div class="field-row">
+                <label>笔刷半径 <b id="soilBrushVal">3.0°</b></label>
+                <input type="range" id="soilBrushRadius" min="0.5" max="20" step="0.5" value="3">
+              </div>
+              <div class="btn-row">
+                <button id="btnSoilApply" class="primary" data-testid="btn-soil-apply">🪨 应用并刷新土壤</button>
+                <button id="btnSoilUndo" data-testid="btn-soil-undo">撤销笔刷 (Ctrl+Z)</button>
+              </div>
+              <div class="hint" id="soilStatus">尚未计算土壤：需先完成一次气候重算。</div>
+            </div>
+          </div>
+
           <div id="panelOverride" class="mode-panel hidden" data-testid="panel-override">
             <div class="card">
               <h3>人工气候覆写 <span class="hint">climate_overrides.json</span></h3>
@@ -299,6 +341,7 @@
           <div class="card probe-card" data-testid="probe-card">
             <h3>当前探查 <span class="hint" id="probeCoords">—</span><span class="hint" id="probePinState">未固定</span></h3>
             <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
+            <div id="probeSoil" class="probe-soil-sec" data-testid="probe-soil"></div>
             <div class="probe-actions" id="probeActions" data-testid="probe-actions">
               <button id="btnCopyCoord" data-testid="copy-coord" title="复制坐标（经度, 纬度）">复制坐标</button>
               <button id="btnCopyGeoJSON" data-testid="copy-geojson" title="复制为 GeoJSON Point">GeoJSON</button>
@@ -525,10 +568,11 @@
     </div>
     <div class="modal-body shortcut-body">
       <div class="shortcut-grid">
-        <span class="sect">工具切换（互斥 5 选 1）</span>
+        <span class="sect">工具切换（互斥 6 选 1）</span>
         <div class="sc-row"><kbd>1</kbd><span>浏览查看（平移 / 查询）</span><kbd>2</kbd><span>地形雕刻</span></div>
         <div class="sc-row"><kbd>3</kbd><span>河道编辑</span><kbd>4</kbd><span>人文编辑</span></div>
-        <div class="sc-row"><kbd>5</kbd><span>气候覆写</span><kbd>L</kbd><span>光照与起伏卡</span></div>
+        <div class="sc-row"><kbd>5</kbd><span>气候覆写</span><kbd>6</kbd><span>地质与土壤</span></div>
+        <div class="sc-row"><kbd>L</kbd><span>光照与起伏卡</span></div>
         <span class="sect">视图导航</span>
         <div class="sc-row"><kbd>↑ ↓ ← →</kbd><span>平移视图（Shift 加速）</span><kbd>+ / -</kbd><span>缩放</span></div>
         <div class="sc-row"><kbd>F</kbd><span>适应全图</span><kbd>Space</kbd><span>按住临时抓手平移（吞掉当次 click）</span></div>

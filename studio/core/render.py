@@ -166,10 +166,77 @@ def render_tile(project, kind, z, tx, ty, size=TILE_SIZE, margin=TILE_MARGIN):
         land = elev > sea
         f = np.where(land, 0.72 + 0.44 * shade, 0.70 + 0.32 * shade)
         rgb = rgb * f[..., None]
+    elif kind.startswith("soil_"):
+        return _render_soil_tile(project, kind[5:], sx, sy, valid, margin, size)
     else:
         raise ValueError("unknown tile kind: " + str(kind))
     rgba = _crop_margin(rgb, valid, margin, size)
     return Image.fromarray(rgba, "RGBA")
+
+
+def _ramp_rgb(v, stops):
+    """3-stop colour ramp for scalar overlay layers."""
+    t = np.clip(np.asarray(v, dtype=np.float32), 0.0, 1.0)
+    c0 = np.array(stops[0], dtype=np.float32)
+    c1 = np.array(stops[1], dtype=np.float32)
+    c2 = np.array(stops[2], dtype=np.float32)
+    mid = 0.5
+    rgb = np.where(t[..., None] < mid,
+                   c0 + (c1 - c0) * (t / mid)[..., None],
+                   c1 + (c2 - c1) * ((t - mid) / (1.0 - mid))[..., None])
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def _crop_margin_rgba(rgba_crop, valid_crop, margin, size):
+    e = size + 2 * margin
+    out = np.zeros((size, size, 4), dtype=np.uint8)
+    out[:] = rgba_crop[margin:margin + size, margin:margin + size]
+    val = valid_crop[margin:margin + size, margin:margin + size]
+    out[..., 3] = np.where(val, out[..., 3], 0)
+    return out
+
+
+def _render_soil_tile(project, which, sx, sy, valid, margin, size):
+    """Soil / geology overlay tile (WRB classes, fertility, parent, mineral, entropy)."""
+    from . import soil as SOIL
+    res = SOIL.compute(project)
+    if not res.get("available"):
+        return Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    grid = res["grid"]
+    factor = float(grid.get("factor") or 1.0) or 1.0
+    w = int(grid["w"]); h = int(grid["h"])
+    ix = np.clip(np.round(np.asarray(sx, dtype=np.float32) / factor).astype(np.int32), 0, w - 1)
+    iy = np.clip(np.round(np.asarray(sy, dtype=np.float32) / factor).astype(np.int32), 0, h - 1)
+    land = res["land_mask"][iy, ix]
+    if which == "class":
+        idx = res["dominant"][iy, ix]
+        lut = np.zeros((len(SOIL.SOIL_CLASSES), 3), dtype=np.uint8)
+        for ci, cls in enumerate(SOIL.SOIL_CLASSES):
+            hx = cls["color"].lstrip("#")
+            lut[ci] = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+        rgb = lut[idx]
+    elif which == "parent":
+        idx = res["parent_codes"][iy, ix]
+        lut = np.zeros((len(SOIL.PARENT_MATERIALS), 3), dtype=np.uint8)
+        for pi, (_c, _n, col) in enumerate(SOIL.PARENT_MATERIALS):
+            hx = col.lstrip("#")
+            lut[pi] = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+        rgb = lut[idx]
+    elif which == "fertility":
+        rgb = _ramp_rgb(res["props"]["fert"][iy, ix] / 100.0,
+                        ((120, 70, 40), (210, 180, 90), (90, 180, 110)))
+    elif which == "mineral":
+        rgb = _ramp_rgb(res["minerals"]["metal_base"][iy, ix],
+                        ((30, 40, 60), (120, 90, 160), (240, 210, 120)))
+    elif which == "entropy":
+        rgb = _ramp_rgb(res["entropy"][iy, ix],
+                        ((70, 110, 150), (215, 210, 160), (200, 90, 80)))
+    else:
+        raise ValueError("unknown soil tile kind: " + str(which))
+    rgba = np.zeros(rgb.shape[:2] + (4,), dtype=np.uint8)
+    rgba[..., :3] = rgb
+    rgba[..., 3] = np.where(land, 232, 0)
+    return Image.fromarray(_crop_margin_rgba(rgba, valid, margin, size), "RGBA")
 
 
 def _render_terray_tile(project, z, tx, ty, size=TILE_SIZE):

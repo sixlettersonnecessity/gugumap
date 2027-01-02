@@ -352,12 +352,12 @@ def run(args):
                 time.sleep(0.2)
             check("图例可折叠以释放画布交互区", js("() => !!document.querySelector('#legend .lgBody.hidden')") is True)
 
-            # ---------------- P1: five mutually exclusive modes / explicit state machine ----------------
+            # ---------------- P1: six mutually exclusive modes / explicit state machine ----------------
             check("初始处于浏览模式", js("() => window.__studio.getApp().mode") == "pan"
                   and js("() => Array.from(document.querySelectorAll('.mode-btn.active')).length") == 1)
-            check("P1: 48px 竖排工具栏 + 5 工具按钮",
+            check("P1: 48px 竖排工具栏 + 6 工具按钮",
                   abs(js("() => document.getElementById('toolRail').getBoundingClientRect().width") - 48) < 1.5
-                  and js("() => document.querySelectorAll('.mode-btn').length") == 5)
+                  and js("() => document.querySelectorAll('.mode-btn').length") == 6)
             ui0 = js("() => window.__studio.getUIState()")
             check("P1: 状态机初始快照（mode/panel/transient 正交）",
                   ui0.get("mode") == "pan" and ui0.get("transient") is None
@@ -409,6 +409,7 @@ def run(args):
                 ("river", "panelRiver", "#modeRiver"),
                 ("human", "panelHuman", "#modeHuman"),
                 ("override", "panelOverride", "#modeOverride"),
+                ("soil", "panelSoil", "#modeSoil"),
             ]:
                 page.click(click_sel)
                 time.sleep(0.15)

@@ -1,7 +1,7 @@
 /* GEO ATLAS STUDIO UI v2 explicit state machine (classic script, zero deps).
  *
  * Three orthogonal dimensions:
- *   mode       pan | sculpt | river | human | override   (exactly one active)
+ *   mode       pan | sculpt | river | human | override | soil (exactly one active)
  *   panel      left_card (tool OR light) + right_card     (<1440px strictly exclusive)
  *   transient  modal | river_draft | dragging | space_pan (single slot, single exit path)
  *
@@ -13,7 +13,7 @@
 
   var VERSION = 1;
   var STORAGE_KEY = 'geo_studio_ui_v2_prefs';
-  var MODES = ['pan', 'sculpt', 'river', 'human', 'override'];
+  var MODES = ['pan', 'sculpt', 'river', 'human', 'override', 'soil'];
   var VIEW_KEYS = ['sat', 'hypso', 'clay', 'climate', 'terray'];
   var LAYERS = ['webgl', 'terrain', 'climate', 'terray'];
   var TRANSIENT_PRIORITY = { space_pan: 1, dragging: 2, river_draft: 3, modal: 4 };

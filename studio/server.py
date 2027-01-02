@@ -25,6 +25,7 @@ from core import importers as I
 from core import project as P
 from core import render as R
 from core import runtime as RT
+from core import soil as SOIL
 from core import terrain as T
 from core import webgl_textures as WT
 from core.constants import (DEFAULT_PLANET_PARAMS, PEEL_CLASSES, PROJECTS_DIR,
@@ -333,6 +334,10 @@ def _climate_worker(proj, job_id):
         _update_job(job_id, stage="12 个月混合海岸降尺度 + Peel 30 类 + 叠加覆写", percent=84,
                     log="陆地读陆格气温 + DEM -6.5°C/km + 迎风/雨影；海洋只读 SST + 叠加 climate_overrides.json")
         clear_climate_caches(proj)
+        try:
+            SOIL.clear_cache(proj)
+        except Exception:
+            pass
         derived = C.derive_climate(proj, force=True)
         _update_job(job_id, stage="重烘 assets/tiles_climate 瓦片", percent=92,
                     log="按最新地形河网与降尺度气候场重烘瓦片")
@@ -632,6 +637,34 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/bookmarks":
             proj = self._project_from_q()
             self._send_json(proj.load_bookmarks())
+            return
+        if path == "/api/soil":
+            proj = self._project_from_q()
+            st = SOIL.state(proj)
+            out = {"ok": True, "state": st}
+            try:
+                lon = float(self._q("lon")); lat = float(self._q("lat"))
+                if st.get("available"):
+                    out["point"] = SOIL.point(proj, lon, lat)
+            except Exception:
+                pass
+            self._send_json(out)
+            return
+        if path == "/api/soil/legend":
+            proj = self._project_from_q()
+            self._send_json({
+                "ok": True,
+                "available": proj.has_climate_output(),
+                "shares": SOIL.legend_shares(proj) if proj.has_climate_output() else [],
+                "parent_shares": SOIL.parent_shares(proj) if proj.has_climate_output() else [],
+                "anthro_shares": SOIL.anthro_shares(proj) if proj.has_climate_output() else [],
+                "classes": [{"code": c["code"], "name": c["name"], "color": c["color"]}
+                            for c in SOIL.SOIL_CLASSES],
+                "parents": [{"code": c, "name": n, "color": col}
+                            for c, n, col in SOIL.PARENT_MATERIALS],
+                "anthro": [{"code": c, "name": n, "color": col}
+                           for c, n, col in SOIL.ANTHRO_TAGS],
+            })
             return
         if path == "/api/streamlines":
             proj = self._project_from_q()
@@ -938,6 +971,29 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError("job not found", 404)
             self._send_json({"ok": True, "job_id": job_id,
                              "status": job.get("status")})
+            return
+
+        if path == "/api/soil/brush":
+            proj = self._project_from_body(body)
+            res = SOIL.brush(proj, str(body.get("kind") or "parent"),
+                             str(body.get("value") or ""),
+                             float(body.get("lon") or 0.0), float(body.get("lat") or 0.0),
+                             float(body.get("radius_deg") or 3.0))
+            self._send_json(res)
+            return
+        if path == "/api/soil/undo":
+            proj = self._project_from_body(body)
+            self._send_json(SOIL.undo(proj))
+            return
+        if path == "/api/soil/refresh":
+            proj = self._project_from_body(body)
+            SOIL.clear_cache(proj)
+            t0 = time.time()
+            res = SOIL.compute(proj, force=True)
+            self._send_json({"ok": True,
+                             "elapsed_ms": int((time.time() - t0) * 1000),
+                             "state": {"available": res.get("available"),
+                                       "reason": res.get("reason")}})
             return
 
         # project required for remaining endpoints

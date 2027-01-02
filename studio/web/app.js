@@ -18,6 +18,15 @@
     prefsReady: false,
     recomputeBusy: false,
     jobId: null,
+    soilLayer: '',
+    soilVersion: 0,
+    soilBusy: false,
+    soilBrush: { kind: 'parent', value: 'granite_acid', radius: 3 },
+    soilProbeKey: '',
+    soilProbeRes: null,
+    soilProbeTimer: null,
+    soilLegendToken: 0,
+    soilStatusUserMsg: false,
     spacePan: false,
     suppressMapClick: false,
     history: { stack: [], redo: [], busy: false },
@@ -178,10 +187,10 @@
     var b = $('btnProjectMenu');
     if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
-  var MODE_LABELS = { pan: '✋ 浏览查看', sculpt: '⛰ 地形雕刻', river: '〰 河道编辑', human: '🏙 人文编辑', override: '🌡 气候覆写' };
-  var MODE_DOT = { pan: '#d9b46c', sculpt: '#e0a35a', river: '#7fe3ff', human: '#62b78d', override: '#d9a05a' };
-  var MODE_PANEL = { pan: 'panelBrowse', sculpt: 'panelTerrain', river: 'panelRiver', human: 'panelHuman', override: 'panelOverride' };
-  var MODE_BY_KEY = { '1': 'pan', '2': 'sculpt', '3': 'river', '4': 'human', '5': 'override' };
+  var MODE_LABELS = { pan: '✋ 浏览查看', sculpt: '⛰ 地形雕刻', river: '〰 河道编辑', human: '🏙 人文编辑', override: '🌡 气候覆写', soil: '🪨 地质与土壤' };
+  var MODE_DOT = { pan: '#d9b46c', sculpt: '#e0a35a', river: '#7fe3ff', human: '#62b78d', override: '#d9a05a', soil: '#c08a86' };
+  var MODE_PANEL = { pan: 'panelBrowse', sculpt: 'panelTerrain', river: 'panelRiver', human: 'panelHuman', override: 'panelOverride', soil: 'panelSoil' };
+  var MODE_BY_KEY = { '1': 'pan', '2': 'sculpt', '3': 'river', '4': 'human', '5': 'override', '6': 'soil' };
   var LEGACY_MODE = { browse: 'pan', terrain: 'sculpt' };
   function normalizeMode(mode) {
     var m = LEGACY_MODE[mode] || mode;
@@ -594,6 +603,7 @@
     if (kind === 'terrain' || kind === 'clay') v = String(st.terrain_version);
     else if (kind === 'climate') v = String(st.climate_version) + '_' + String(st.terrain_version);
     else if (kind === 'terray') v = st.terray ? String(st.terray.baked_at) : '0';
+    else if (kind.indexOf('soil_') === 0) v = String(App.soilVersion || 0) + '_' + String(st.climate_version);
     return '/api/tile?project=' + enc(st.name) + '&kind=' + kind + '&z=' + z +
       '&x=' + tx + '&y=' + ty + '&v=' + v;
   }
@@ -1013,9 +1023,10 @@
     var aspect = st.height / st.width;
     var worldH = s * aspect;
     var layer = App.layer;
+    if (layer === 'webgl') layer = bakedFallbackLayer(App.viewKey);
     if (layer === 'climate' && !st.has_climate) layer = 'terrain';
     if (layer === 'terray' && !st.has_terray_ortho) layer = 'terrain';
-    if (webglMode) {
+    if (webglMode && !App.soilLayer) {
       App.glCtrl.loadState(st);
       drawWebglOnce();
     } else {
@@ -1041,6 +1052,24 @@
             ctx.drawImage(img, dx, dy, tileDisp + 0.6, tileDisp + 0.6);
           }
         }
+      }
+      // ---- soil / geology analysis overlay (semi transparent over the hillshade) ----
+      if (App.soilLayer && st.has_climate) {
+        var soilKind = 'soil_' + App.soilLayer;
+        ctx.save();
+        ctx.globalAlpha = 0.78;
+        for (var sty = ty0; sty <= ty1; sty++) {
+          for (var stx = tx0; stx <= tx1; stx++) {
+            var surl = tileUrl(soilKind, z, stx, sty);
+            var simg = getTileImage(surl);
+            var srec = App.tileImgs.get(surl);
+            if (srec && srec.loaded) {
+              ctx.drawImage(simg, App.view.offX + stx * tileDisp,
+                            App.view.offY + sty * tileDisp, tileDisp + 0.6, tileDisp + 0.6);
+            }
+          }
+        }
+        ctx.restore();
       }
     }
     // world frame: subtle inner hairline + deeper outer stroke for bright basemaps
@@ -1120,6 +1149,7 @@
     var box = $('legend');
     if (!st) { box.innerHTML = ''; return; }
     box.classList.remove('lgClimate', 'collapsed');
+    if (App.soilLayer) { renderSoilLegend(box, st); return; }
     var collapsed = App.legendCollapsed;
     var title = '';
     var body = '';
@@ -1435,7 +1465,7 @@
       btns[i].classList.toggle('active', on);
       btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    var modeIds = ['panelBrowse', 'panelTerrain', 'panelRiver', 'panelHuman', 'panelOverride'];
+    var modeIds = ['panelBrowse', 'panelTerrain', 'panelRiver', 'panelHuman', 'panelOverride', 'panelSoil'];
     var activePanel = MODE_PANEL[App.mode] || 'panelBrowse';
     for (var j = 0; j < modeIds.length; j++) {
       var pel = $(modeIds[j]);
@@ -1444,7 +1474,7 @@
     if ($('modePillText')) $('modePillText').textContent = MODE_LABELS[App.mode] || App.mode;
     if ($('modePillDot')) $('modePillDot').style.background = MODE_DOT[App.mode] || '#d9b46c';
     var hint = $('toolCardModeHint');
-    if (hint) hint.textContent = (MODE_LABELS[App.mode] || App.mode) + ' · 1–5 切换';
+    if (hint) hint.textContent = (MODE_LABELS[App.mode] || App.mode) + ' · 1–6 切换';
     updateCursor();
     updateUndoUI();
     App.debug.lastMode = App.mode;
@@ -1460,6 +1490,7 @@
       else if (App.riverAction === 'nodes') cls = 'cursor-node';
       else cls = 'cursor-river';
     }
+    else if (App.mode === 'soil') cls = 'cursor-brush';
     if (App.drag && App.drag.type === 'pan') cls = 'cursor-grabbing';
     c.className = cls;
   }
@@ -1915,6 +1946,269 @@
     $('probeContent').innerHTML = probe;
     $('probeContent').classList.remove('probe-empty');
     if (!App.probe.pinned) renderClimograph(d);
+    loadProbeSoil(h.lon, h.lat);
+  }
+
+  /* ---------------- soil & geology analysis layer (XUZHI-SOIL-001) ---------------- */
+  var SOIL_LAYER_LABELS = {
+    '': '无（常规视图）',
+    'class': '土壤类型 · WRB 17 类',
+    'fertility': '自然肥力 · 0–100',
+    'parent': '母质基岩 · 5 类',
+    'mineral': '成矿概率 · 金属/煤石/盐',
+    'entropy': '土壤不确定性 · 归一化熵'
+  };
+  var SOIL_GRADIENTS = {
+    fertility: 'linear-gradient(90deg,#784628 0%,#d2b45a 50%,#5ab46e 100%)',
+    mineral: 'linear-gradient(90deg,#1e283c 0%,#785aa0 50%,#f0d278 100%)',
+    entropy: 'linear-gradient(90deg,#466e96 0%,#d7d2a0 50%,#c85a50 100%)'
+  };
+  function soilCacheBump() {
+    App.soilVersion = (App.soilVersion || 0) + 1;
+    var kill = [];
+    App.tileImgs.forEach(function (rec, url) { if (String(url).indexOf('kind=soil_') >= 0) kill.push(url); });
+    for (var i = 0; i < kill.length; i++) App.tileImgs.delete(kill[i]);
+  }
+  function setSoilStatus(txt, userMsg) {
+    var el = $('soilStatus');
+    if (el) el.textContent = txt;
+    if (userMsg) App.soilStatusUserMsg = true;
+  }
+  function syncSoilBrushButtons() {
+    var pb = document.querySelectorAll('#soilParentButtons button[data-soil-parent]');
+    for (var i = 0; i < pb.length; i++) {
+      pb[i].classList.toggle('active', App.soilBrush.kind === 'parent' && pb[i].getAttribute('data-soil-parent') === App.soilBrush.value);
+    }
+    var ab = document.querySelectorAll('#soilAnthroButtons button[data-soil-anthro]');
+    for (var j = 0; j < ab.length; j++) {
+      ab[j].classList.toggle('active', App.soilBrush.kind === 'anthro' && ab[j].getAttribute('data-soil-anthro') === App.soilBrush.value);
+    }
+  }
+  function closeSoilMenu() {
+    var menu = $('soilLayerMenu');
+    var pill = $('soilLayerPill');
+    var btn = $('btnSoilLayer');
+    if (menu) menu.classList.add('hidden');
+    if (pill) pill.classList.remove('soil-menu-open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  function setSoilLayer(kind) {
+    kind = kind || '';
+    App.soilLayer = kind;
+    var btns = document.querySelectorAll('#soilLayerMenu button[data-soil-layer]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', (btns[i].getAttribute('data-soil-layer') || '') === kind);
+    }
+    var pill = $('soilLayerPill');
+    var btn = $('btnSoilLayer');
+    if (pill) pill.classList.toggle('soil-on', !!kind);
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+      btn.title = kind ? ('分析图层：' + (SOIL_LAYER_LABELS[kind] || kind) + '（半透明叠合地形晕渲）') : '分析图层（土壤 / 地质推理）';
+    }
+    closeSoilMenu();
+    soilCacheBump();
+    renderLegend();
+    requestRender();
+    var st = App.state;
+    if (!kind) return;
+    if (st && !st.has_climate) { showToast('土壤图层需先完成一次气候重算', true); return; }
+    showToast('分析图层：' + (SOIL_LAYER_LABELS[kind] || kind));
+  }
+  function renderSoilLegend(box, st) {
+    var layer = App.soilLayer;
+    var head = '<div class="lgTitle"><span>' + esc(SOIL_LAYER_LABELS[layer] || '分析图层') + '</span><span class="hint">陆地占比</span></div>';
+    if (!st || !st.has_climate) {
+      box.innerHTML = head + '<div class="lgDesc">尚未计算土壤：请先点击「⚡ 重算气候」。<br>土壤推理需要气候输出（MAT / MAP / 干旱度 / 季节性 / 寒月数）。</div>';
+      return;
+    }
+    box.innerHTML = head + '<div class="lgDesc">正在读取土壤分布…</div>';
+    var token = (App.soilLegendToken = (App.soilLegendToken || 0) + 1);
+    var wantLayer = layer;
+    api('/api/soil/legend?project=' + enc(st.name)).then(function (res) {
+      if (token !== App.soilLegendToken) return;
+      if (App.soilLayer !== wantLayer) return;
+      renderSoilLegendRows(box, head, wantLayer, res || {});
+    }).catch(function (e) {
+      if (token !== App.soilLegendToken) return;
+      box.innerHTML = head + '<div class="lgDesc">土壤图例读取失败：' + esc(e.message) + '</div>';
+    });
+  }
+  function renderSoilLegendRows(box, head, layer, res) {
+    var body = '';
+    if (layer === 'class') {
+      body += '<div class="lgDesc">优势土类（WRB 2022 精选 17 类）· 右侧为陆地占比 %。</div>';
+      var shares = res.shares || [];
+      for (var i = 0; i < shares.length; i++) {
+        var s = shares[i];
+        body += '<div class="lgRow soil-lg-row"><span class="sw" style="background:' + esc(s.color) + '"></span>' +
+          '<span class="lgName">' + esc(s.name) + '</span>' +
+          '<span class="soil-lg-pct">' + fmt(s.pct, 2) + '%</span></div>';
+      }
+      if (!shares.length) body += '<div class="lgDesc">陆地暂无优势土类。</div>';
+    } else if (layer === 'parent') {
+      body += '<div class="lgDesc">母质基岩 · 手刷为 MANUAL_OVERRIDE，自动推断为 AUTO_INFERRED · 右侧为陆地占比 %。</div>';
+      var ps = res.parent_shares || [];
+      for (var j = 0; j < ps.length; j++) {
+        var pp = ps[j];
+        body += '<div class="lgRow soil-lg-row"><span class="sw" style="background:' + esc(pp.color) + '"></span>' +
+          '<span class="lgName">' + esc(pp.name) + '</span>' +
+          '<span class="soil-lg-pct">' + fmt(pp.pct, 2) + '%</span></div>';
+      }
+      if (!ps.length) body += '<div class="lgDesc">陆地暂无母质分异。</div>';
+    } else if (layer === 'fertility') {
+      body += '<div class="lgDesc">自然肥力指数（PHYS_INFERRED，0–100）· 17 类属性表按隶属度加权并叠加母质 / 人类改造修正。</div>';
+      body += '<div class="lgGrad" style="background:' + SOIL_GRADIENTS.fertility + '"></div>';
+      body += '<div class="lgTicks"><span>0 贫瘠</span><span>50</span><span>100 肥沃</span></div>';
+    } else if (layer === 'mineral') {
+      body += '<div class="lgDesc">成矿概率（GEOLOGICAL_PROBABILITY）· 由母质 + 高程 + 坡度 + 干旱度推断，<b>非事实断言</b>。</div>';
+      body += '<div class="lgGrad" style="background:' + SOIL_GRADIENTS.mineral + '"></div>';
+      body += '<div class="lgTicks"><span>0 极低</span><span>金属基底 0.5</span><span>1 高</span></div>';
+    } else if (layer === 'entropy') {
+      body += '<div class="lgDesc">土壤不确定性熵（归一化 Shannon）· 0 = 单一优势土类，1 = 17 类完全无差别。</div>';
+      body += '<div class="lgGrad" style="background:' + SOIL_GRADIENTS.entropy + '"></div>';
+      body += '<div class="lgTicks"><span>0 确定</span><span>0.5</span><span>1 极不确定</span></div>';
+    }
+    box.innerHTML = head + body;
+  }
+  function loadProbeSoil(lon, lat) {
+    var box = $('probeSoil');
+    if (!box) return;
+    if (!App.state || !App.state.has_climate) {
+      box.innerHTML = '<details class="probe-fold" data-testid="probe-soil-fold"><summary>土壤与地质</summary>' +
+        '<div class="probe-soil-empty">尚未计算土壤：请先重算气候（土壤推理依赖气候输出）。</div></details>';
+      return;
+    }
+    var key = fmt(lon, 2) + ',' + fmt(lat, 2);
+    if (App.soilProbeKey === key && App.soilProbeRes) { renderProbeSoil(box, App.soilProbeRes); return; }
+    clearTimeout(App.soilProbeTimer);
+    App.soilProbeTimer = setTimeout(function () {
+      if (!App.state) return;
+      App.soilProbeKey = key;
+      api('/api/soil?project=' + enc(App.state.name) + '&lon=' + fmt(lon, 4) + '&lat=' + fmt(lat, 4))
+        .then(function (res) {
+          if (App.soilProbeKey !== key) return;
+          App.soilProbeRes = res;
+          renderProbeSoil(box, res);
+        })
+        .catch(function () { /* keep the graceful empty state */ });
+    }, 120);
+  }
+  function renderProbeSoil(box, res) {
+    if (!box) return;
+    var wasOpen = !!(box.querySelector('details') && box.querySelector('details').open);
+    var st = res && res.state ? res.state : null;
+    var pt = res && res.point ? res.point : null;
+    var head = '<details class="probe-fold"' + (wasOpen ? ' open' : '') + ' data-testid="probe-soil-fold"><summary>土壤与地质</summary>';
+    if (!st || !st.available) {
+      box.innerHTML = head + '<div class="probe-soil-empty">' + esc((st && st.reason) || '请先重算气候') + '</div></details>';
+      return;
+    }
+    if (!pt || !pt.available) {
+      box.innerHTML = head + '<div class="probe-soil-empty">' + esc((pt && pt.reason) || '该点暂无土壤数据') + '</div></details>';
+      return;
+    }
+    var members = pt.all_members || [];
+    var bar = '';
+    var used = 0;
+    var names = '';
+    for (var i = 0; i < members.length; i++) {
+      var m = members[i];
+      used += (m.pct || 0);
+      bar += '<i style="width:' + fmt(m.pct, 2) + '%;background:' + esc(m.color) + '"></i>';
+      names += '<div class="soil-legend-line"><span class="soil-inline-sw" style="background:' + esc(m.color) + '"></span>' +
+        esc(m.name) + ' <b>' + fmt(m.pct, 1) + '%</b></div>';
+    }
+    var rest = Math.max(0, 100 - used);
+    if (rest > 0.05) bar += '<i style="width:' + fmt(rest, 2) + '%;background:rgba(140,155,175,.35)"></i>';
+    var p = pt.properties || {};
+    var props = [
+      ['有机质', fmt(p.organic_matter_pct, 2) + '%'],
+      ['肥力', fmt(p.fertility_index, 1)],
+      ['pH', fmt(p.ph, 2)],
+      ['土层', fmt(p.depth_cm, 1) + ' cm'],
+      ['盐分', fmt(p.salinity, 3)],
+      ['排水', fmt(p.drainage, 3)]
+    ];
+    var ph = '';
+    for (var k = 0; k < props.length; k++) {
+      ph += '<div class="soil-prop"><span>' + esc(props[k][0]) + '</span><b>' + esc(props[k][1]) + '</b></div>';
+    }
+    var tex = '<div class="soil-tex">' +
+      '<i style="width:' + fmt(p.sand_pct, 2) + '%;background:#c9a227"></i>' +
+      '<i style="width:' + fmt(p.silt_pct, 2) + '%;background:#9aa5b1"></i>' +
+      '<i style="width:' + fmt(p.clay_pct, 2) + '%;background:#7f5a49"></i></div>';
+    var par = pt.parent_material || {};
+    var anth = pt.anthro_tag || {};
+    var min = pt.minerals || {};
+    var minRows = [['metal_base', '金属基底'], ['metal_precious', '贵金属'], ['coal_clay_lime', '煤石黏土'], ['salt', '盐类']];
+    var minHtml = '';
+    for (var q = 0; q < minRows.length; q++) {
+      var mk = minRows[q][0];
+      minHtml += '<span class="soil-mineral"><span class="prob-tag">概率</span>' + esc(minRows[q][1]) + ' <b>' + fmt(min[mk], 3) + '</b></span>';
+    }
+    var dom = pt.dominant_soil || {};
+    box.innerHTML = head +
+      '<div class="probe-soil-block">' +
+      '<div class="soil-stack">' + bar + '</div>' + names +
+      '<div class="soil-prop-grid">' + ph + '</div>' +
+      '<div class="soil-legend-line">质地三元 砂 <b>' + fmt(p.sand_pct, 1) + '%</b> · 粉 <b>' + fmt(p.silt_pct, 1) + '%</b> · 粘 <b>' + fmt(p.clay_pct, 1) + '%</b></div>' + tex +
+      '<div class="soil-legend-line">TWI <b>' + fmt(pt.twi, 2) + '</b> · HAND <b>' + fmt(pt.hand_m, 1) + ' m</b> · 坡度 <b>' + fmt(pt.slope_deg, 2) + '°</b> · 海拔 <b>' + fmt(pt.elevation_m, 0) + ' m</b></div>' +
+      '<div class="soil-legend-line">优势土类 <b style="color:' + esc(dom.color || '#ffffff') + '">' + esc(dom.name || '—') + '</b> · 不确定性熵 <b>' + fmt(pt.uncertainty_entropy, 3) + '</b></div>' +
+      '<div class="soil-legend-line">母质 <b>' + esc(par.name || '—') + '</b> <span class="badge b-pro">' + esc(par.source || '—') + '</span></div>' +
+      '<div class="soil-legend-line">人类改造 <b>' + esc(anth.name || '—') + '</b> <span class="badge b-warn">' + esc(anth.source || '—') + '</span></div>' +
+      '<div class="soil-mineral-row">' + minHtml + '</div>' +
+      '</div></details>';
+  }
+  async function soilDab(lon, lat) {
+    if (!App.state) return;
+    if (blockWriteDuringRecompute('地质与土壤笔刷')) return;
+    var b = App.soilBrush;
+    try {
+      var res = await post('/api/soil/brush', {
+        project: App.state.name, kind: b.kind, value: b.value,
+        lon: lon, lat: lat, radius_deg: b.radius
+      });
+      soilCacheBump();
+      setSoilStatus('已刷 ' + (b.kind === 'parent' ? '母质' : '人类改造') + '：' + b.value +
+        '（母质笔 ' + ((res && res.parent_strokes) || 0) + ' · 改造笔 ' + ((res && res.anthro_strokes) || 0) +
+        '）· 点「应用并刷新土壤」重算图层', true);
+      renderLegend();
+      requestRender();
+    } catch (e) { showToast('土壤笔刷失败：' + e.message, true); }
+  }
+  async function applySoil() {
+    if (!App.state) return;
+    if (blockWriteDuringRecompute('土壤刷新')) return;
+    var btn = $('btnSoilApply');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 正在重算土壤…'; }
+    App.soilBusy = true;
+    try {
+      var res = await post('/api/soil/refresh', { project: App.state.name });
+      soilCacheBump();
+      var ms = (res && res.elapsed_ms) || 0;
+      setSoilStatus('土壤已刷新 · 耗时 ' + ms + ' ms · 母质与人类改造标签已独立保存（重算气候或重跑 uuz 引擎都不会覆盖）', true);
+      showToast('土壤重算完成：' + ms + ' ms');
+      renderLegend();
+      requestRender();
+      if (App.hover.active) loadProbeSoil(App.hover.lon, App.hover.lat);
+    } catch (e) {
+      showToast('土壤刷新失败：' + e.message, true);
+    } finally {
+      App.soilBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = '🪨 应用并刷新土壤'; }
+    }
+  }
+  async function undoSoilBrush() {
+    if (!App.state) return;
+    try {
+      var res = await post('/api/soil/undo', { project: App.state.name });
+      if (!res || !res.ok) { showToast((res && res.reason) || '没有可撤销的土壤笔刷'); return; }
+      soilCacheBump();
+      setSoilStatus('已撤销上一笔土壤笔刷（Ctrl+Z）', true);
+      renderLegend();
+      requestRender();
+    } catch (e) { showToast('撤销失败：' + e.message, true); }
   }
 
   /* ---------------- UI v2 P2 · 探查固定 / 复制 / 气候图 / A-B 对比 / 比例尺 / 书签 ---------------- */
@@ -3090,6 +3384,17 @@
       updateUndoUI();
       return;
     }
+    if (App.mode === 'soil') {
+      if (!insideWorld(p.x, p.y)) return;
+      if (blockWriteDuringRecompute('地质与土壤笔刷')) return;
+      var sll = screenToLonLat(p.x, p.y);
+      App.drag = { type: 'soil_brush' };
+      if (App.sm) App.sm.setTransient('dragging');
+      startInteractionLoop();
+      soilDab(Math.max(-180, Math.min(180, negLon(sll.lon))), clampLat(sll.lat));
+      updateUndoUI();
+      return;
+    }
     if (App.mode === 'sculpt') {
       if (!insideWorld(p.x, p.y)) return;
       if (blockWriteDuringRecompute('地形雕刻')) return;
@@ -3193,6 +3498,18 @@
         requestRender();
         return;
       }
+      if (d.type === 'soil_brush') {
+        var slast = App.soilLastDab;
+        var sll2 = screenToLonLat(p.x, p.y);
+        var slon = Math.max(-180, Math.min(180, negLon(sll2.lon)));
+        var slat = clampLat(sll2.lat);
+        var sMin = Math.max(0.05, App.soilBrush.radius * 0.35);
+        if (!slast || Math.hypot(slon - slast.lon, (slat - slast.lat) * Math.cos(slat * Math.PI / 180)) >= sMin) {
+          App.soilLastDab = { lon: slon, lat: slat };
+          soilDab(slon, slat);
+        }
+        return;
+      }
       if (d.type === 'draw') {
         addDrawPoint(p.x, p.y);
         updateUndoUI();
@@ -3237,6 +3554,13 @@
       App.drag = null;
       if (App.sm && App.sm.getTransient() === 'dragging') App.sm.clearTransient('dragging');
       requestRender();
+      return;
+    }
+    if (d.type === 'soil_brush') {
+      App.drag = null;
+      if (App.sm && App.sm.getTransient() === 'dragging') App.sm.clearTransient('dragging');
+      updateCursor();
+      updateUndoUI();
       return;
     }
     if (d.type === 'draw' || d.type === 'erase' || d.type === 'node') {
@@ -3643,7 +3967,11 @@
     if (modalOpen) return;
     if (e.ctrlKey || e.metaKey) {
       if (lower === 's') { e.preventDefault(); saveProject(); return; }
-      if (lower === 'z') { e.preventDefault(); if (e.shiftKey) historyRedo(); else historyUndo(); return; }
+      if (lower === 'z') {
+        e.preventDefault();
+        if (App.mode === 'soil') { undoSoilBrush(); return; }
+        if (e.shiftKey) historyRedo(); else historyUndo(); return;
+      }
       if (lower === 'y') { e.preventDefault(); historyRedo(); return; }
       return;
     }
@@ -3765,6 +4093,51 @@
     document.querySelectorAll('#hypsoPaletteButtons button[data-palette]').forEach(function (b) {
       b.addEventListener('click', function () { setHypsoPalette(this.getAttribute('data-palette')); });
     });
+    // ---- soil & geology analysis layer (XUZHI-SOIL-001) ----
+    var soilBtn = $('btnSoilLayer');
+    if (soilBtn) {
+      soilBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var menu = $('soilLayerMenu');
+        var pill = $('soilLayerPill');
+        if (!menu) return;
+        var open = menu.classList.contains('hidden');
+        menu.classList.toggle('hidden', !open);
+        if (pill) pill.classList.toggle('soil-menu-open', open);
+        soilBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll('#soilLayerMenu button[data-soil-layer]').forEach(function (b) {
+      b.addEventListener('click', function () { setSoilLayer(b.getAttribute('data-soil-layer') || ''); });
+    });
+    document.querySelectorAll('#soilParentButtons button[data-soil-parent]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.soilBrush.kind = 'parent';
+        App.soilBrush.value = b.getAttribute('data-soil-parent');
+        syncSoilBrushButtons();
+        setSoilStatus('当前笔刷：母质基岩 · ' + b.textContent.trim() + '（在地图上左键刷涂，半径 ' +
+          fmt(App.soilBrush.radius, 1) + '°）', true);
+      });
+    });
+    document.querySelectorAll('#soilAnthroButtons button[data-soil-anthro]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.soilBrush.kind = 'anthro';
+        App.soilBrush.value = b.getAttribute('data-soil-anthro');
+        syncSoilBrushButtons();
+        setSoilStatus('当前笔刷：人类改造 · ' + b.textContent.trim() + '（在地图上左键刷涂，半径 ' +
+          fmt(App.soilBrush.radius, 1) + '°）', true);
+      });
+    });
+    if ($('soilBrushRadius')) {
+      $('soilBrushRadius').addEventListener('input', function () {
+        App.soilBrush.radius = Number(this.value) || 3;
+        if ($('soilBrushVal')) $('soilBrushVal').textContent = fmt(App.soilBrush.radius, 1) + '°';
+      });
+    }
+    if ($('btnSoilApply')) $('btnSoilApply').addEventListener('click', applySoil);
+    if ($('btnSoilUndo')) $('btnSoilUndo').addEventListener('click', undoSoilBrush);
+    syncSoilBrushButtons();
+
     if ($('webglRealtimeToggle')) {
       $('webglRealtimeToggle').addEventListener('change', function () { setRealtimeLighting(this.checked); });
     }
@@ -3884,6 +4257,7 @@
         pill.classList.remove('overflow-open');
         if ($('btnPillOverflow')) $('btnPillOverflow').setAttribute('aria-expanded', 'false');
       }
+      if (!e.target || !e.target.closest || !e.target.closest('#soilLayerPill')) closeSoilMenu();
     });
 
     // river controls
@@ -4218,6 +4592,26 @@
       closeModals: function () {
         var opens = document.querySelectorAll('.modal-overlay.open');
         for (var i = 0; i < opens.length; i++) closeModal(opens[i].id);
+      },
+      setSoilLayer: setSoilLayer,
+      getSoilLayer: function () { return App.soilLayer; },
+      getSoilBrush: function () { return Object.assign({}, App.soilBrush); },
+      setSoilBrush: function (kind, value, radius) {
+        if (kind) App.soilBrush.kind = kind;
+        if (value) App.soilBrush.value = value;
+        if (radius) {
+          App.soilBrush.radius = radius;
+          if ($('soilBrushRadius')) $('soilBrushRadius').value = String(radius);
+          if ($('soilBrushVal')) $('soilBrushVal').textContent = fmt(radius, 1) + '\u00b0';
+        }
+        syncSoilBrushButtons();
+        return Object.assign({}, App.soilBrush);
+      },
+      soilBrushAt: function (lon, lat) { return soilDab(lon, lat); },
+      applySoil: applySoil,
+      undoSoilBrush: undoSoilBrush,
+      getSoilPoint: function (lon, lat) {
+        return api('/api/soil?project=' + enc(App.state.name) + '&lon=' + lon + '&lat=' + lat);
       },
       setHoverForTest: async function (lon, lat) {
         var p = lonLatToScreen(lon, lat);
