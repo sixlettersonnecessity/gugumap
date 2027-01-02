@@ -13,6 +13,7 @@
       <div id="map" data-testid="map" aria-label="地图舞台（底层 WebGL2 地形 + 顶层 Canvas2D 矢量）">
         <canvas id="glTerrain" data-testid="gl-terrain"></canvas>
         <canvas id="overlay2d" data-testid="overlay-2d"></canvas>
+        <canvas id="cloudLayer" data-testid="cloud-layer" aria-hidden="true"></canvas>
       </div>
       <div id="modePill" class="glass ui-chrome" data-testid="mode-pill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
       <div id="plotLabel" class="glass ui-chrome"></div>
@@ -43,6 +44,7 @@
           <label class="inline-check"><input type="checkbox" id="showOceanPill" data-testid="toggle-ocean"><span>洋流</span></label>
           <label class="inline-check"><input type="checkbox" id="showHumanPill" data-testid="toggle-human"><span>人文</span></label>
           <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
+          <label class="inline-check" title="卫星云雾（默认关闭）：关闭时云层 rAF 循环完全停止，保持静止态零重绘"><input type="checkbox" id="showCloudsPill" data-testid="toggle-clouds"><span>云雾</span></label>
         </div>
         <span class="sep"></span>
         <div class="analysis-pill" id="soilLayerPill">
@@ -157,6 +159,39 @@
                 <input type="range" id="tileDensity" min="0.5" max="4.0" step="0.05" value="1.0">
               </div>
               <div class="hint" id="webglMeta">RG8 16 位高程 · 实时卫星/分层设色/白模 · 长投影 16 步 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
+            </div>
+            <div id="panelCloud" class="card" data-testid="panel-cloud">
+              <h3>云雾 <span class="badge b-pro">默认关闭</span></h3>
+              <div class="hint">在底部胶囊条勾选 <b>[云雾]</b> 后启用；关闭 / 暂停 / 放大淡出至 0% 时云层 rAF 循环严格停止。</div>
+              <div class="field-row">
+                <label>云量 <b id="cloudCoverageVal">45%</b></label>
+                <input type="range" id="cloudCoverage" min="0" max="100" step="1" value="45" data-testid="cloud-coverage">
+              </div>
+              <div class="field-row">
+                <label>不透明度 <b id="cloudOpacityVal">70%</b></label>
+                <input type="range" id="cloudOpacity" min="0" max="100" step="1" value="70" data-testid="cloud-opacity">
+              </div>
+              <div class="field-row">
+                <label>风速 <b id="cloudSpeedVal">1.0×</b></label>
+                <input type="range" id="cloudSpeed" min="0" max="300" step="5" value="100" data-testid="cloud-speed">
+              </div>
+              <div class="field-row">
+                <label>云影浓度 <b id="cloudShadowVal">70%</b></label>
+                <input type="range" id="cloudShadow" min="0" max="100" step="1" value="70" data-testid="cloud-shadow">
+              </div>
+              <div class="field-row">
+                <label>Tab 隐藏 UI 时</label>
+                <select id="cloudTabMode" data-testid="cloud-tab-mode">
+                  <option value="hide">隐藏云雾（纯净截图）</option>
+                  <option value="keep">保留云雾</option>
+                </select>
+              </div>
+              <div class="btn-row">
+                <button id="btnCloudPause" data-testid="btn-cloud-pause">⏸ 暂停云雾</button>
+                <button id="btnCloudReseed" data-testid="btn-cloud-reseed">重生成云系</button>
+              </div>
+              <button id="btnCloudExport" class="w-full" data-testid="btn-cloud-export">⬇ 导出当前视图 PNG（云雾开启时合成云层）</button>
+              <div class="hint" id="cloudStatus">云雾默认关闭 · 云影方向跟随太阳方位角（默认 315° 西北光，影子投向东南）。</div>
             </div>
           </div>
           <div id="toolCardWrap" class="tool-card-wrap">
@@ -589,6 +624,7 @@
 <script src="/static/state_machine.js" defer></script>
 <script src="/static/webgl_terrain.js" defer></script>
 <script src="/static/climograph.js" defer></script>
+<script src="/static/clouds.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>
 </html>

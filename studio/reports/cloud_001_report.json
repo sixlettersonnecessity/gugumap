@@ -1,0 +1,42 @@
+{
+  "task": "卫星云雾组件接入 studio（独立分支 feat/studio-cloud-layer）",
+  "source": "D:\\TRPG\\格罗斯\\satellite_clouds_demo.html",
+  "extraction": "仅拆出 class SatelliteCloudLayer 及其零依赖工具（mulberry32 / PeriodicNoise / FBM / smoothstep / mod）；demo 的测试控制台 HTML、地形烘焙、HUD 一概未搬入",
+  "new_file": "studio/web/clouds.js",
+  "modified": [
+    "studio/web/index.html",
+    "studio/web/app.js",
+    "studio/web/styles.css"
+  ],
+  "layer": {
+    "canvas": "<canvas id=\"cloudLayer\">：独立透明画布，pointer-events:none，置于 overlay2d 之上、UI 层之下；绘制时裁剪到世界矩形内",
+    "default": "默认关闭（底部胶囊条 [云雾] 勾选框，与 洋流 / 人文 / 经纬网 同级）",
+    "light_card": "光照浮卡新增 云量 / 不透明度 / 风速 / 云影 四个精简滑块 + Tab 隐藏 UI 时的 保留/隐藏 选择 + 暂停 / 重生成 / 导出当前视图 PNG"
+  },
+  "camera": {
+    "world_px": "cam.x/cam.y = 屏幕中心的世界像素；cam.scale = 屏幕px/世界px（世界宽 = DEM 列数）",
+    "seamless": "周期性 fBM + pattern repeat → 东西经方向天然周期无缝平铺",
+    "zoom_fade": "camera.zoom = 相对适应窗口的缩放倍率；6×→12× smoothstep 淡出至 0%（放大到编辑近景即停）",
+    "sun_link": "云影方向 = (-sin az, cos az)，与 webgl_terrain.js 的 L=(sin az, -cos az) 同一约定；315° 西北光 → 影子投向东南；光照面板改太阳方位角即时同步"
+  },
+  "dirty_flag": {
+    "stop_conditions": "未勾选 / 用户暂停 / Tab 隐藏（按用户选择）/ zoomFade 淡出至 0% → 云层 rAF 循环严格停止并清空画布",
+    "one_way": "云层移动只画自己的画布，绝不调用 requestRender；地图重绘时可反向补一帧保持与相机同步",
+    "measured": {
+      "idle_off_overlayRenders_delta": 0,
+      "idle_off_webglDraws_delta": 0,
+      "idle_off_raf": 0,
+      "clouds_on_overlayRenders_delta": 0,
+      "clouds_on_webglDraws_delta": 0,
+      "clouds_on_cloud_px": 368260,
+      "paused_running": false,
+      "console_errors": 0
+    }
+  },
+  "screenshot": "studio/screenshots/studio_01_cloud_layer.png",
+  "verification": [
+    "node --check studio/web/clouds.js → 0",
+    "node --check studio/web/app.js → 0",
+    "浏览器实机：勾选 [云雾] 后云带、风向与东南云影自然通透，地形与河网仍可读"
+  ]
+}

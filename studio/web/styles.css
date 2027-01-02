@@ -191,7 +191,9 @@ body.frosted .modal-overlay{backdrop-filter:blur(8px);-webkit-backdrop-filter:bl
 #mapPanel{position:absolute;inset:0;width:100vw;height:100vh;border:0;border-radius:0;overflow:hidden;background:#141a24;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
 body.bright-basemap #mapPanel{box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 0 0 4px rgba(0,0,0,.52)}
 #map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-#glTerrain,#overlay2d{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#glTerrain,#overlay2d,#cloudLayer{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#cloudLayer{display:none}
+#cloudLayer.cloud-on{display:block}
 #glTerrain{display:none}
 #mapPanel.webgl-active #glTerrain{display:block}
 #map.cursor-grab{cursor:grab}

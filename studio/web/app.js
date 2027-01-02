@@ -27,6 +27,7 @@
     soilProbeTimer: null,
     soilLegendToken: 0,
     soilStatusUserMsg: false,
+    clouds: { enabled: false, paused: false, hiddenByUi: false, layer: null, raf: 0, coverage: 0.45, opacity: 0.70, speed: 1.0, shadow: 0.70, tabMode: 'hide', lastFade: 1 },
     spacePan: false,
     suppressMapClick: false,
     history: { stack: [], redo: [], busy: false },
@@ -455,6 +456,12 @@
       closeProjectMenu();
       hideHover();
     }
+    // 云雾：Tab 隐藏 UI 时按用户选择保留 / 隐藏（纯净截图保护）
+    App.clouds.hiddenByUi = !!App.uiHidden && App.clouds.tabMode === 'hide';
+    var ccv = $('cloudLayer');
+    if (ccv) ccv.classList.toggle('cloud-on', App.clouds.enabled && !App.clouds.hiddenByUi);
+    if (App.clouds.hiddenByUi) { cloudStopLoop(); cloudClear(); }
+    else if (App.clouds.enabled) { cloudStartLoop(); }
   }
   function toggleUI() {
     if (!App.uiHidden) {
@@ -512,6 +519,8 @@
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     App.canvasSize = { w: cw, h: ch, dpr: dpr };
+    var cc = $('cloudLayer');
+    if (cc) { cc.width = canvas.width; cc.height = canvas.height; }
     if (App.glCtrl) App.glCtrl.setSize(cw, ch, dpr);
     requestRender();
   }
@@ -1088,6 +1097,11 @@
     drawRiverNodes(ctx);
     drawDragPreview(ctx);
     drawBrushCursor(ctx);
+    // 云层独立画布：仅在地图重绘时补一帧，保持与相机同步；云层自身 rAF 不回调 requestRender
+    if (App.clouds.enabled) {
+      cloudStartLoop();
+      if (!App.clouds.raf) cloudDrawFrame();
+    }
   }
 
   /* ---------------- UI rendering ---------------- */
@@ -2209,6 +2223,180 @@
       renderLegend();
       requestRender();
     } catch (e) { showToast('撤销失败：' + e.message, true); }
+  }
+
+  /* ---------------- 卫星云雾层（studio 接入 · 独立透明画布 + 严守 Dirty-Flag） ----------------
+     * 云层跑在自己的 rAF 循环里，只画 #cloudLayer 一个画布：
+     *   · 不调用 requestRender()，绝不触发 WebGL2 地形或 Canvas2D 矢量重绘；
+     *   · 未勾选 / 暂停 / Tab 隐藏 / zoomFade 淡出至 0% → 循环严格停止并清空画布；
+     *   · 相机（缩放 / 平移）由 cloudCamera() 换算为世界像素，东西经方向天然周期平铺。
+     */
+  var CLOUD_FADE_START = 6;    // 相对适应窗口的缩放倍率（与组件 6×→12× 语义一致）
+  var CLOUD_FADE_END = 12;     // 放大到编辑近景时完全淡出
+  function cloudLayer() {
+    if (!App.clouds.layer && window.StudioClouds && window.StudioClouds.SatelliteCloudLayer) {
+      App.clouds.layer = new window.StudioClouds.SatelliteCloudLayer({ seed: 20270102, tile: 512, quality: 0.5 });
+    }
+    return App.clouds.layer;
+  }
+  function cloudCanvas() { return $('cloudLayer'); }
+  function cloudCamera() {
+    var st = App.state;
+    if (!st) return null;
+    var cw = App.canvasSize.w, ch = App.canvasSize.h;
+    var worldW = Math.max(1, Number(st.width) || 1);
+    var pxPerWorld = App.view.scale / worldW;          // 屏幕 px / 世界 px
+    if (!(pxPerWorld > 0)) return null;
+    var fit = getFitScale();
+    return {
+      x: (cw / 2 - App.view.offX) / pxPerWorld,         // 屏幕中心的世界 px
+      y: (ch / 2 - App.view.offY) / pxPerWorld,
+      scale: pxPerWorld,
+      zoom: fit > 0 ? App.view.scale / fit : 1          // 相对适应窗口的缩放倍率
+    };
+  }
+  function cloudShadowDir() {
+    var az = Number(App.webglParams.sunAzimuth);
+    if (!isFinite(az)) az = 315;
+    var a = az * Math.PI / 180;
+    // 方位角 0=北 90=东；影子落在阳光的反方向（315° 西北光 → 影子投向东南）
+    return { x: -Math.sin(a), y: Math.cos(a) };
+  }
+  function cloudApplyOptions() {
+    var layer = cloudLayer();
+    if (!layer) return;
+    layer.setOptions({
+      coverage: App.clouds.coverage,
+      opacity: App.clouds.opacity,
+      speed: App.clouds.speed,
+      shadowStrength: App.clouds.shadow,
+      shadowDir: cloudShadowDir(),
+      cirrusAmount: 0.8, parallax: 1, windEnabled: true, zoomFade: true,
+      fadeStart: CLOUD_FADE_START, fadeEnd: CLOUD_FADE_END, quality: 0.5
+    });
+  }
+  function cloudClear() {
+    var cv = cloudCanvas();
+    if (!cv) return;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+  }
+  function cloudDrawFrame() {
+    var layer = cloudLayer();
+    var cv = cloudCanvas();
+    if (!layer || !cv) return;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var cam = cloudCamera();
+    if (!cam) return;
+    // 云影方向随太阳方位角实时同步
+    var dir = cloudShadowDir();
+    if (Math.abs(layer.o.shadowDir.x - dir.x) > 1e-6 || Math.abs(layer.o.shadowDir.y - dir.y) > 1e-6) {
+      layer.o.shadowDir = dir;
+    }
+    var dpr = App.canvasSize.dpr || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 云层裁剪到世界矩形内：不让云飘到地图之外的空白区
+    var st = App.state;
+    if (st) {
+      var ws = App.view.scale, wh = ws * (st.height / st.width);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(App.view.offX, App.view.offY, ws, wh);
+      ctx.clip();
+    }
+    layer.draw(ctx, App.canvasSize.w, App.canvasSize.h, cam);
+    if (st) ctx.restore();
+    App.clouds.lastFade = layer.lastFade;
+  }
+  function cloudVisible() {
+    if (!App.clouds.enabled) return false;
+    if (App.clouds.paused) return false;
+    if (App.clouds.hiddenByUi) return false;
+    var layer = App.clouds.layer;
+    if (!layer) return false;
+    var cam = cloudCamera();
+    if (!cam) return false;
+    if (layer.o.zoomFade && cam.zoom >= layer.o.fadeEnd) return false;   // 淡出至 0% → 停
+    return true;
+  }
+  function cloudStopLoop() {
+    if (App.clouds.raf) { cancelAnimationFrame(App.clouds.raf); App.clouds.raf = 0; }
+  }
+  function cloudStartLoop() {
+    if (App.clouds.raf) return;
+    if (!cloudVisible()) return;
+    var tick = function () {
+      App.clouds.raf = 0;
+      if (!cloudVisible()) { cloudClear(); return; }
+      cloudDrawFrame();
+      App.clouds.raf = requestAnimationFrame(tick);
+    };
+    App.clouds.raf = requestAnimationFrame(tick);
+  }
+  function cloudRefreshFrame() {
+    cloudApplyOptions();
+    if (!App.clouds.raf) cloudDrawFrame();
+    updateCloudStatus();
+  }
+  function setCloudsEnabled(on) {
+    App.clouds.enabled = !!on;
+    var cb = $('showCloudsPill');
+    if (cb) cb.checked = App.clouds.enabled;
+    var cv = cloudCanvas();
+    if (cv) cv.classList.toggle('cloud-on', App.clouds.enabled && !App.clouds.hiddenByUi);
+    if (App.clouds.enabled) {
+      cloudApplyOptions();
+      cloudStartLoop();
+      cloudDrawFrame();
+    } else {
+      cloudStopLoop();
+      cloudClear();
+    }
+    updateCloudStatus();
+  }
+  function toggleCloudPause() {
+    App.clouds.paused = !App.clouds.paused;
+    if (App.clouds.paused) cloudStopLoop(); else cloudStartLoop();
+    updateCloudStatus();
+  }
+  function updateCloudStatus() {
+    var el = $('cloudStatus');
+    if (!el) return;
+    var layer = App.clouds.layer;
+    var fade = layer ? Math.round(layer.lastFade * 100) : 100;
+    var az = Math.round(Number(App.webglParams.sunAzimuth) || 0);
+    var txt = App.clouds.enabled
+      ? '云雾已启用 · 可见度 ' + fade + '% · 云影跟随太阳方位角 ' + az + '°'
+      : '云雾已关闭：rAF 循环停止，静止态零重绘。';
+    if (App.clouds.paused) txt = '云雾已暂停（rAF 循环停止）· ' + txt;
+    if (App.clouds.hiddenByUi) txt = 'UI 已隐藏 · 按设置' + (App.clouds.tabMode === 'hide' ? '隐藏' : '保留') + '云雾 · ' + txt;
+    el.textContent = txt;
+    var btn = $('btnCloudPause');
+    if (btn) btn.textContent = App.clouds.paused ? '▶ 继续云雾' : '⏸ 暂停云雾';
+  }
+  function exportCurrentViewPng() {
+    var ov = $('overlay2d'), gl = $('glTerrain'), cl = cloudCanvas();
+    if (!ov || !ov.width) return null;
+    var out = document.createElement('canvas');
+    out.width = ov.width; out.height = ov.height;
+    var ctx = out.getContext('2d');
+    if (gl && gl.width && getComputedStyle(gl).display !== 'none') ctx.drawImage(gl, 0, 0);
+    ctx.drawImage(ov, 0, 0);
+    if (App.clouds.enabled && cl && getComputedStyle(cl).display !== 'none') ctx.drawImage(cl, 0, 0);
+    return out.toDataURL('image/png');
+  }
+  function downloadCurrentViewPng() {
+    var url = exportCurrentViewPng();
+    if (!url) { showToast('当前视图导出失败', true); return; }
+    var a = document.createElement('a');
+    a.download = 'studio_view_' + Date.now() + '.png';
+    a.href = url;
+    a.click();
   }
 
   /* ---------------- UI v2 P2 · 探查固定 / 复制 / 气候图 / A-B 对比 / 比例尺 / 书签 ---------------- */
@@ -4138,6 +4326,58 @@
     if ($('btnSoilUndo')) $('btnSoilUndo').addEventListener('click', undoSoilBrush);
     syncSoilBrushButtons();
 
+    // ---- 卫星云雾层（独立画布 / 严守 Dirty-Flag）----
+    if ($('showCloudsPill')) {
+      $('showCloudsPill').addEventListener('change', function () { setCloudsEnabled(this.checked); });
+    }
+    if ($('cloudCoverage')) {
+      $('cloudCoverage').addEventListener('input', function () {
+        App.clouds.coverage = Number(this.value) / 100;
+        if ($('cloudCoverageVal')) $('cloudCoverageVal').textContent = Math.round(this.value) + '%';
+        cloudRefreshFrame();
+      });
+    }
+    if ($('cloudOpacity')) {
+      $('cloudOpacity').addEventListener('input', function () {
+        App.clouds.opacity = Number(this.value) / 100;
+        if ($('cloudOpacityVal')) $('cloudOpacityVal').textContent = Math.round(this.value) + '%';
+        cloudRefreshFrame();
+      });
+    }
+    if ($('cloudSpeed')) {
+      $('cloudSpeed').addEventListener('input', function () {
+        App.clouds.speed = Number(this.value) / 100;
+        if ($('cloudSpeedVal')) $('cloudSpeedVal').textContent = (Number(this.value) / 100).toFixed(1) + '×';
+        cloudRefreshFrame();
+      });
+    }
+    if ($('cloudShadow')) {
+      $('cloudShadow').addEventListener('input', function () {
+        App.clouds.shadow = Number(this.value) / 100;
+        if ($('cloudShadowVal')) $('cloudShadowVal').textContent = Math.round(this.value) + '%';
+        cloudRefreshFrame();
+      });
+    }
+    if ($('cloudTabMode')) {
+      $('cloudTabMode').addEventListener('change', function () {
+        App.clouds.tabMode = this.value === 'keep' ? 'keep' : 'hide';
+        if (App.uiHidden) setUIHidden(true);
+        else updateCloudStatus();
+      });
+    }
+    if ($('btnCloudPause')) $('btnCloudPause').addEventListener('click', toggleCloudPause);
+    if ($('btnCloudReseed')) {
+      $('btnCloudReseed').addEventListener('click', function () {
+        var layer = cloudLayer();
+        if (!layer) return;
+        layer.reseed();
+        cloudRefreshFrame();
+        showToast('已重新生成云系（确定性种子随机）');
+      });
+    }
+    if ($('btnCloudExport')) $('btnCloudExport').addEventListener('click', downloadCurrentViewPng);
+    updateCloudStatus();
+
     if ($('webglRealtimeToggle')) {
       $('webglRealtimeToggle').addEventListener('change', function () { setRealtimeLighting(this.checked); });
     }
@@ -4593,6 +4833,11 @@
         var opens = document.querySelectorAll('.modal-overlay.open');
         for (var i = 0; i < opens.length; i++) closeModal(opens[i].id);
       },
+      getClouds: function () { return { enabled: App.clouds.enabled, paused: App.clouds.paused, hiddenByUi: App.clouds.hiddenByUi, fade: App.clouds.lastFade, running: !!App.clouds.raf }; },
+      setCloudsEnabled: setCloudsEnabled,
+      toggleCloudPause: toggleCloudPause,
+      setCloudOption: function (key, value) { if (key in App.clouds) { App.clouds[key] = value; cloudRefreshFrame(); } },
+      exportCurrentViewPng: exportCurrentViewPng,
       setSoilLayer: setSoilLayer,
       getSoilLayer: function () { return App.soilLayer; },
       getSoilBrush: function () { return Object.assign({}, App.soilBrush); },
