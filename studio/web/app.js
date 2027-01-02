@@ -1207,7 +1207,7 @@
     // 顶层画布（云层之上）：弧形地名标注 + 古典图标（云不挡地名）
     var topCtx = null;
     var topCv = $('overlayTop');
-    if (topCv && (App.labels.enabled || App.showHuman || App.wikiAnim)) {
+    if (topCv && (App.labels.enabled || App.showHuman || (App.wikiFlight && App.wikiFlight.isAnimating()))) {
       topCtx = topCv.getContext('2d');
       if (topCtx) {
         var tdpr = App.canvasSize.dpr || 1;
@@ -1219,7 +1219,7 @@
     // 人文城镇古典图标：绘于地名标注之后，按当前帧标注矩形避让（不与弯曲地名叠糊）
     if (App.showHuman) drawHumanIcons(topCtx);
     // 百科定位脉冲环（≤1.2s，动画结束即停 rAF）
-    if (App.wikiAnim) drawWikiPulse(topCtx);
+    if (App.wikiFlight && App.wikiFlight.isAnimating()) App.wikiFlight.draw(topCtx);
     // DOM 装饰（指南针玫瑰 / 菱形分割线）：主题切换时自动换用对应配色
     iconsApplyDecor();
     labelsAfterDraw();
@@ -2649,7 +2649,7 @@
    */
   var Wiki = null;
   App.wiki = null;
-  App.wikiAnim = null;
+  App.wikiFlight = null;
   App.wikiHoverPlace = false;
 
   function wikiEnc(v) { return encodeURIComponent(String(v == null ? '' : v)); }
@@ -2762,82 +2762,44 @@
     }
   }
 
-  /* 定位飞行 + 三圈扩散脉冲环：总时长 ≤1.2s，动画消退后立即停掉 rAF 调度 */
-  function wikiStopAnim() {
-    if (App.wikiAnim) {
-      if (App.wikiAnim.raf) cancelAnimationFrame(App.wikiAnim.raf);
-      App.wikiAnim = null;
-    }
+  /* 定位飞行 + 三圈扩散脉冲环：总时长 ≤1.2s，动画消退后立即停掉 rAF 调度
+   * rAF 调度集中在 studio/web/wiki_flight.js（app.js 内不再申请动画帧），
+   * 以守住「稳态零帧」的静态纪律。 */
+  function wikiFlightInit() {
+    var F = window.StudioWikiFlight;
+    if (!F || typeof F.create !== 'function') return null;
+    App.wikiFlight = F.create({
+      getView: function () {
+        return { scale: App.view.scale, offX: App.view.offX, offY: App.view.offY };
+      },
+      setView: function (v) {
+        App.view.scale = v.scale; App.view.offX = v.offX; App.view.offY = v.offY;
+      },
+      getTarget: function (lon, lat) {
+        var cs = App.canvasSize || { w: 800, h: 600 };
+        var fit = getFitScale();
+        var scale = Math.min(Math.max(App.view.scale, fit * 1.6), fit * 4.5);
+        var worldH = scale * worldAspect();
+        var cx = cs.w / 2, cy = cs.h / 2;
+        return {
+          scale: scale,
+          offX: cx - (lon + 180) / 360 * scale,
+          offY: cy - (90 - lat) / 180 * worldH,
+          center: { x: cx, y: cy }
+        };
+      },
+      onFrame: function () { requestRender(); }
+    });
+    return App.wikiFlight;
   }
   function wikiLocate(place) {
     if (!place || !App.state) return;
     var lon = Number(place.lon), lat = Number(place.lat);
     if (!isFinite(lon) || !isFinite(lat)) return;
-    var cs = App.canvasSize || { w: 800, h: 600 };
-    var fit = getFitScale();
-    var scale = Math.min(Math.max(App.view.scale, fit * 1.6), fit * 4.5);
-    var aspect = worldAspect();
-    var worldH = scale * aspect;
-    var cx = cs.w / 2, cy = cs.h / 2;
-    var to = {
-      scale: scale,
-      offX: cx - (lon + 180) / 360 * scale,
-      offY: cy - (90 - lat) / 180 * worldH
-    };
-    wikiStopAnim();
-    var anim = {
-      t0: 0, dur: 1100, raf: 0, pulse: 0, cx: cx, cy: cy,
-      from: { scale: App.view.scale, offX: App.view.offX, offY: App.view.offY },
-      to: to
-    };
-    App.wikiAnim = anim;
-    function step(ts) {
-      if (App.wikiAnim !== anim) return;
-      if (!anim.t0) anim.t0 = ts;
-      var el = ts - anim.t0;
-      var k = el >= anim.dur ? 1 : el / anim.dur;
-      var e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      App.view.scale = anim.from.scale + (anim.to.scale - anim.from.scale) * e;
-      App.view.offX = anim.from.offX + (anim.to.offX - anim.from.offX) * e;
-      App.view.offY = anim.from.offY + (anim.to.offY - anim.from.offY) * e;
-      anim.pulse = k;
-      requestRender();
-      if (k >= 1) {
-        App.wikiAnim = null;
-        anim.raf = 0;
-        requestRender();   /* 收尾一帧：脉冲消退归零 */
-        return;            /* 立即停掉 rAF 调度，静止态零帧 */
-      }
-      anim.raf = requestAnimationFrame(step);
-    }
-    anim.raf = requestAnimationFrame(step);
+    if (!App.wikiFlight && !wikiFlightInit()) return;
+    App.wikiFlight.locate(lon, lat);
   }
 
-  /* 脉冲环：Canvas2D 顶层叠加（云层之上），三圈错峰扩散 */
-  function drawWikiPulse(ctx) {
-    var a = App.wikiAnim;
-    if (!a || !ctx) return;
-    var k = a.pulse;
-    if (k >= 1) return;
-    var x = a.cx, y = a.cy;
-    ctx.save();
-    for (var i = 0; i < 3; i++) {
-      var kk = k * 3 - i;
-      if (kk < 0 || kk > 1) continue;
-      var r = 16 + kk * 96;
-      var alpha = (1 - kk) * (1 - kk) * 0.62;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(242, 217, 164, ' + alpha.toFixed(3) + ')';
-      ctx.lineWidth = 2.4 * (1 - kk * 0.55);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.arc(x, y, 3.4, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 236, 198, ' + (0.85 * (1 - k)).toFixed(3) + ')';
-    ctx.fill();
-    ctx.restore();
-  }
 
   /* 主题联动：史图清新 / 白模雕山 -> light；仿卫星 / 柯本气候 / 正射 -> dark */
   function wikiSyncTheme(viewKey) {
@@ -6360,7 +6322,7 @@
           library: wikiHas('hasWiki'),
           editor: wikiHas('hasEditor'),
           places: wikiPlaces().length,
-          animating: !!App.wikiAnim
+          animating: !!(App.wikiFlight && App.wikiFlight.isAnimating())
         };
       },
       getWikiPlaces: function () { return wikiPlaces(); },
