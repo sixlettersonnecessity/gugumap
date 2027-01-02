@@ -16,7 +16,22 @@
       </div>
       <div id="modePill" class="glass ui-chrome" data-testid="mode-pill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
       <div id="plotLabel" class="glass ui-chrome"></div>
-      <div id="hoverTip" class="glass ui-chrome"></div>
+      <div id="hoverTip" class="glass ui-chrome" data-testid="hover-capsule"></div>
+      <div id="scaleBar" class="ui-chrome" data-testid="scale-bar" title="动态比例尺（按视口中心纬度与行星半径实时计算）"><i id="scaleBarLine"></i><span id="scaleBarLabel">— km</span></div>
+      <div id="compassRose" class="ui-chrome" data-testid="compass-rose" aria-label="指南针玫瑰">
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" focusable="false">
+          <circle cx="24" cy="24" r="21" fill="rgba(20,26,36,0.88)" stroke="rgba(217,180,108,0.45)" stroke-width="1"></circle>
+          <g stroke="rgba(255,255,255,0.18)" stroke-width="1">
+            <line x1="24" y1="7" x2="24" y2="13"></line>
+            <line x1="24" y1="35" x2="24" y2="41"></line>
+            <line x1="7" y1="24" x2="13" y2="24"></line>
+            <line x1="35" y1="24" x2="41" y2="24"></line>
+          </g>
+          <path d="M24 8 L28.4 24 L24 20.8 L19.6 24 Z" fill="#e6c97a"></path>
+          <path d="M24 40 L19.6 24 L24 27.2 L28.4 24 Z" fill="rgba(200,212,224,0.5)"></path>
+          <text x="24" y="5" text-anchor="middle" font-size="8" fill="#e6c97a" style="font-variant-numeric:tabular-nums">N</text>
+        </svg>
+      </div>
       <div id="layerPill" class="glass ui-chrome" data-testid="view-pill">
         <button data-view="sat" data-testid="view-button-sat" class="active" title="仿卫星：WebGL2 实时卫星着色（Hex-Tiling 微材质 + 16 步长投影）；不支持 WebGL2 时静默回退烘焙瓦片">仿卫星</button>
         <button data-view="hypso" data-testid="view-button-hypso" title="分层设色：WebGL2 实时分层设色（16 位高程色带 + 立体阴影）；不支持 WebGL2 时静默回退烘焙瓦片">分层设色</button>
@@ -281,10 +296,29 @@
             <button id="btnCollapseRight" class="dock-collapse" data-testid="right-dock-collapse" title="收起右浮卡（Esc）">收起 ▸</button>
           </div>
           <div class="card probe-card" data-testid="probe-card">
-            <h3>当前探查 <span class="hint" id="probeCoords">—</span></h3>
+            <h3>当前探查 <span class="hint" id="probeCoords">—</span><span class="hint" id="probePinState">未固定</span></h3>
             <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
+            <div class="probe-actions" id="probeActions" data-testid="probe-actions">
+              <button id="btnCopyCoord" data-testid="copy-coord" title="复制坐标（经度, 纬度）">复制坐标</button>
+              <button id="btnCopyGeoJSON" data-testid="copy-geojson" title="复制为 GeoJSON Point">GeoJSON</button>
+              <button id="btnCopyRow" data-testid="copy-row" title="复制为 CSV 数据行">数据行</button>
+              <span class="sep"></span>
+              <button id="btnPinA" data-testid="pin-a" title="把当前点钉为 A 点用于气候对比">钉 A</button>
+              <button id="btnPinB" data-testid="pin-b" title="把当前点钉为 B 点用于气候对比">钉 B</button>
+              <button id="btnAddBookmark" data-testid="add-bookmark" title="把当前固定点存为书签">存书签</button>
+            </div>
+            <div id="probeCompare" class="probe-compare" data-testid="probe-compare"></div>
+            <div id="probeClimograph" class="probe-climograph" data-testid="probe-climograph"></div>
           </div>
           <div id="legend" class="glass ui-chrome" data-testid="legend"></div>
+          <div class="card bookmark-card" data-testid="bookmark-card">
+            <h3>书签 / 图钉 <span class="hint" id="bookmarkCount">0</span></h3>
+            <div class="bookmark-add">
+              <input id="bookmarkName" type="text" maxlength="40" placeholder="地点名称" data-testid="bookmark-name">
+              <button id="btnBookmarkAdd" data-testid="bookmark-add" title="用当前固定点新建书签（持久化到工程）">存为书签</button>
+            </div>
+            <div id="bookmarkList" class="bookmark-list" data-testid="bookmark-list"><div class="hint">尚无书签：点击地图固定一点后在此命名保存。</div></div>
+          </div>
         </div>
       </aside>
 
@@ -509,6 +543,7 @@
 <div id="toast"></div>
 <script src="/static/state_machine.js" defer></script>
 <script src="/static/webgl_terrain.js" defer></script>
+<script src="/static/climograph.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>
 </html>

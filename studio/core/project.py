@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .constants import (DEFAULT_BOUNDS, DEFAULT_PLANET_PARAMS, PROJECTS_DIR,
-                        SCHEMA_OVERRIDES, SCHEMA_PROJECT)
+                        SCHEMA_BOOKMARKS, SCHEMA_OVERRIDES, SCHEMA_PROJECT)
 from .io_utils import (atomic_write_bytes, atomic_write_json, atomic_write_text,
                        ensure_dir, read_float32_bin, read_json,
                        write_float32_bin)
@@ -324,6 +324,25 @@ class Project:
         obj.setdefault("schema_version", SCHEMA_OVERRIDES)
         obj.setdefault("overrides", [])
         atomic_write_json(self.path / "climate_overrides.json", obj)
+        return obj
+
+    # ---------------- bookmarks (UI v2 P2) ----------------
+    # Studio-side annotation store persisted inside the project folder.
+    # It is NOT part of Contract v1.0 (no required file, no schema change).
+    def load_bookmarks(self):
+        obj = read_json(self.path / "bookmarks.json", None)
+        if not isinstance(obj, dict):
+            obj = {"schema_version": SCHEMA_BOOKMARKS, "bookmarks": []}
+        obj.setdefault("schema_version", SCHEMA_BOOKMARKS)
+        if not isinstance(obj.get("bookmarks"), list):
+            obj["bookmarks"] = []
+        return obj
+
+    def save_bookmarks(self, obj):
+        obj.setdefault("schema_version", SCHEMA_BOOKMARKS)
+        if not isinstance(obj.get("bookmarks"), list):
+            obj["bookmarks"] = []
+        atomic_write_json(self.path / "bookmarks.json", obj)
         return obj
 
     # ---------------- baseline & undo ----------------

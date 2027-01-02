@@ -12,6 +12,8 @@ REPORTS_DIR = ROOT / "reports"
 SCHEMA_PROJECT = "geoeditor-project-v1.0"
 SCHEMA_CLIMATE = "geoeditor-climate-output-v1.0"
 SCHEMA_OVERRIDES = "geoeditor-overrides-v1.0"
+# UI v2 P2 bookmarks (studio-side annotation store; not part of Contract v1.0)
+SCHEMA_BOOKMARKS = "geoeditor-bookmarks-v1.0"
 
 DEFAULT_PLANET_PARAMS = {
     "radius_km": 6371.0,

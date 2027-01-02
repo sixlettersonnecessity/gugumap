@@ -1,0 +1,347 @@
+{
+  "schema": "xuzhi-ui-v2-p2-report-1.0",
+  "captured_at": "2027-01-02T14:56:18+0800",
+  "task": "XUZHI-UI-V2-001 v1.2 / 须知侧前端重构 UI v2 第三期（方案 P2）",
+  "phase": "P2（方案第三期：智能探查卡 + 12 月 SVG 气候图 + 地图仪专业细节）",
+  "branch": "feat/studio-ui-v2",
+  "head_before_commit": "e2e57c3",
+  "scope_respected": {
+    "only_studio_dir": true,
+    "engine_untouched": true,
+    "contract_v1_0_untouched": true,
+    "formal_dir_untouched": true,
+    "read_only_projects": [
+      "gross_world",
+      "terra_nova"
+    ],
+    "write_class_checks_use_sandbox": "a_p2_smoke (created and removed during verification)"
+  },
+  "deliverables": {
+    "probe_card": "右上探查与图例整合浮卡：悬停实时刷新的探查网格 + 固定探查点（点击地图）+ 复制坐标 / 复制 GeoJSON / 复制数据行 + 钉 A/B 气候对比 + 12 月 SVG 气候图 + ▸ 成因详述折叠",
+    "hover_capsule": "左下极简 1 行悬停胶囊（tabular-nums 等宽防抖动，坐标·地貌·气候·年均温/年降水·土壤湿度·解释来源）",
+    "climograph": "studio/web/climograph.js —— 纯原生 SVG 12 月温湿双轴气候图（蓝色半透明降水柱 + 珊瑚红月均温折线 + 0 °C 参考虚线），纯函数、零依赖、零第三方库、缺测不补零、绝不输出 NaN",
+    "graceful_degradation": "无气候场（gross_world）→「尚无气候数据 · 点「重算气候」」；有年均值但缺 12 月序列→「仅年均值模式」",
+    "scale_bar": "动态 cos(lat) 比例尺：按 project.json planet_params.radius_km 与视口中心纬度 φc 计算（1° lon = (π/180)·R·cos φc km），就位于右下、避开浮卡底部安全区",
+    "compass_rose": "右下角指南针玫瑰（纯 SVG，含 N 指向与刻度）",
+    "bookmarks": "命名地点书签/图钉：增删 + 快速跳转，持久化到工程 bookmarks.json（studio 侧注记文件，不改 Contract v1.0）",
+    "server_backfill": "/api/probe 追加 monthly_temp_c / monthly_precip_mm / has_monthly / climate_available（仅 studio 服务端向后兼容补齐，未改 Contract v1.0 与 engine/）"
+  },
+  "functional_smoke": {
+    "summary": {
+      "passed": 23,
+      "total": 23,
+      "all_pass": true
+    },
+    "console_errors": [],
+    "page_errors": [],
+    "checks": [
+      {
+        "name": "工程切换到 terra_nova",
+        "ok": true
+      },
+      {
+        "name": "悬停胶囊可见",
+        "ok": true
+      },
+      {
+        "name": "胶囊为单行",
+        "ok": true
+      },
+      {
+        "name": "胶囊含关键字段",
+        "ok": true
+      },
+      {
+        "name": "胶囊 tabular-nums",
+        "ok": true
+      },
+      {
+        "name": "胶囊位于左下",
+        "ok": true
+      },
+      {
+        "name": "探查卡含成因详述折叠",
+        "ok": true
+      },
+      {
+        "name": "气候图 SVG 已渲染",
+        "ok": true
+      },
+      {
+        "name": "气候图无 NaN/Infinity",
+        "ok": true
+      },
+      {
+        "name": "气候图含 12 根降水柱",
+        "ok": true
+      },
+      {
+        "name": "气候图含 12 个月均温点",
+        "ok": true
+      },
+      {
+        "name": "比例尺有 km 标注",
+        "ok": true
+      },
+      {
+        "name": "指南针玫瑰在右下角",
+        "ok": true
+      },
+      {
+        "name": "点击固定探查点",
+        "ok": true
+      },
+      {
+        "name": "复制坐标按钮可用",
+        "ok": true
+      },
+      {
+        "name": "A/B 对比面板",
+        "ok": true
+      },
+      {
+        "name": "书签新增并渲染",
+        "ok": true
+      },
+      {
+        "name": "书签持久化到工程文件",
+        "ok": true
+      },
+      {
+        "name": "书签文件内容正确",
+        "ok": true
+      },
+      {
+        "name": "书签删除",
+        "ok": true
+      },
+      {
+        "name": "书签跳转改变视图",
+        "ok": true
+      },
+      {
+        "name": "无气候工程优雅空态",
+        "ok": true
+      },
+      {
+        "name": "空态无 NaN",
+        "ok": true
+      }
+    ]
+  },
+  "performance": {
+    "report": "studio/reports/ui_v2_p2_perf.json",
+    "pan": {
+      "samples": 380,
+      "p50_ms": 5.9,
+      "p95_ms": 8.6,
+      "p99_ms": 10.3,
+      "max_ms": 36.1,
+      "mean_ms": 5.897,
+      "fps_from_mean": 169.57,
+      "gl_frames_drawn": 378,
+      "webgl_draws": 378,
+      "overlay_renders": 77,
+      "moves_sent": 75,
+      "duration_s": 2.221
+    },
+    "zoom": {
+      "samples": 366,
+      "p50_ms": 5.9,
+      "p95_ms": 10.3,
+      "p99_ms": 14.7,
+      "max_ms": 44.6,
+      "mean_ms": 6.056,
+      "fps_from_mean": 165.13,
+      "gl_frames_drawn": 365,
+      "webgl_draws": 365,
+      "overlay_renders": 75,
+      "wheel_events": 75,
+      "duration_s": 2.21
+    },
+    "idle": {
+      "duration_s": 5.001,
+      "raf_callbacks_executed": 0,
+      "raf_callbacks_scheduled": 0,
+      "raf_callbacks_per_sec": 0.0,
+      "overlay_renders_delta": 0,
+      "webgl_draws_delta": 0,
+      "gl_frames_drawn": 0,
+      "gl_frames_per_sec": 0.0,
+      "reported_fps_after_idle": 0.5,
+      "perf_metrics_delta": {
+        "TaskDuration_s": 0.0019,
+        "ScriptDuration_s": 0,
+        "LayoutDuration_s": 0,
+        "RecalcStyleDuration_s": 0,
+        "JSHeapUsedSize": 3888216
+      },
+      "cdp_process_cpuTime_delta": {
+        "GPU:29416": 0.0016,
+        "browser:9408": 0.0198,
+        "entity_extraction_service.mojom.Extractor:16744": 0.0,
+        "network.mojom.NetworkService:12676": 0.0,
+        "renderer:10224": 0.0,
+        "renderer:21220": 0.0033,
+        "storage.mojom.StorageService:31004": 0.0
+      },
+      "gpu_process_cpuTime_delta_s": 0.0016,
+      "renderer_process_cpuTime_delta_s": 0,
+      "browser_process_cpuTime_delta_s": 0.0198,
+      "note": "Browser-target CDP SystemInfo.getProcessInfo cpuTime (seconds) delta over the 5s idle window; GPU process delta approximates GPU/compositor CPU-side load. Main-thread CPU from Performance.getMetrics."
+    },
+    "post_interaction_idle": {
+      "duration_s": 3.0,
+      "raf_callbacks_delta": 0,
+      "gl_frames_delta": 0,
+      "webgl_draws_delta": 0,
+      "overlay_renders_delta": 0
+    },
+    "clearance_1280x720": {
+      "default": 0.7710280373831776,
+      "sculpt_tool_open": 0.7853582554517134,
+      "right_open": 0.7624610591900312,
+      "river_drawer": 0.7674454828660436,
+      "settings_open": 0.7004672897196261
+    },
+    "p2_checks": {
+      "p2_climograph_svg_rendered": true,
+      "p2_climograph_no_nan": true,
+      "p2_empty_climate_graceful": true,
+      "p2_screenshot_climograph_exists": true,
+      "p2_screenshot_empty_exists": true
+    },
+    "external_requests": null,
+    "console_errors": [],
+    "page_errors": []
+  },
+  "regression": {
+    "pytest": {
+      "passed": 66,
+      "failed": 0,
+      "total": 66,
+      "duration_s": 570.23,
+      "command": "pytest -q -rs (studio)"
+    },
+    "p1_functional_suite": {
+      "passed": 76,
+      "total": 76,
+      "failed": [],
+      "errors": [],
+      "external": []
+    }
+  },
+  "screenshots": {
+    "mutex_1280": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_crease_1280_mutex.png",
+      "bytes": 839735,
+      "viewport": [
+        1280,
+        720
+      ],
+      "project": "gross_world",
+      "state": {
+        "state": {
+          "mode": "sculpt",
+          "panel": {
+            "left": {
+              "open": true,
+              "card": "tool"
+            },
+            "right": {
+              "open": false
+            }
+          },
+          "transient": null,
+          "narrow": true
+        },
+        "mode": "sculpt",
+        "toast_shown": false,
+        "panelTerrainVisible": true,
+        "prefsVersion": 1,
+        "prefsMode": "sculpt",
+        "leftBarW": 281.59375,
+        "rightBarW": 40,
+        "rightTabW": 40,
+        "undoText": "可撤 0 步 · 暂无历史"
+      }
+    },
+    "river_drawer": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_crease_river_drawer.png",
+      "bytes": 1006028,
+      "viewport": [
+        1920,
+        1080
+      ],
+      "state": {
+        "state": {
+          "mode": "river",
+          "panel": {
+            "left": {
+              "open": true,
+              "card": "tool"
+            },
+            "right": {
+              "open": true
+            }
+          },
+          "transient": null,
+          "narrow": false
+        },
+        "mode": "river",
+        "rivers": 7,
+        "undo": {
+          "steps": 1,
+          "committed": 1,
+          "redo": 0,
+          "topKind": "river",
+          "draft": false,
+          "label": "可撤 1 步 · 撤销·河道"
+        },
+        "undoText": "可撤 1 步 · 撤销·河道",
+        "toast_shown": false,
+        "panelRiverVisible": true,
+        "rightBarW": 320,
+        "leftBarW": 320
+      }
+    },
+    "p2_climograph": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_p2_climograph.png",
+      "bytes": 748951,
+      "viewport": [
+        1600,
+        1000
+      ],
+      "project": "terra_nova",
+      "state": {
+        "hasSvg": true,
+        "len": 4672,
+        "bars": 13,
+        "dots": 12,
+        "nan": false,
+        "caption": "12 个月降水（蓝柱）与月均温（珊瑚红折线）· 55.55°, 44.36°",
+        "scaleBar": {
+          "label": "2 千 km",
+          "width": "74.3px"
+        },
+        "pinState": "已固定"
+      }
+    },
+    "p2_empty_climate": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_p2_empty_climate.png",
+      "bytes": 1111142,
+      "viewport": [
+        1600,
+        1000
+      ],
+      "project": "gross_world",
+      "state": {
+        "text": "尚无气候数据 · 点「重算气候」\n陆地 · 海拔 594 m",
+        "hasSvg": false,
+        "nan": false
+      }
+    }
+  },
+  "git_status": "M studio/core/climate.py\n M studio/core/constants.py\n M studio/core/project.py\n M studio/server.py\n M studio/web/app.js\n M studio/web/index.html\n M studio/web/styles.css\n?? studio/reports/ui_v2_p2_perf.json\n?? studio/reports/ui_v2_p2_report.json\n?? studio/web/climograph.js",
+  "all_checks_pass": true
+}

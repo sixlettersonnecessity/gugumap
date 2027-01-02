@@ -568,6 +568,10 @@ class Handler(BaseHTTPRequestHandler):
             proj = self._project_from_q()
             self._send_json(proj.load_rivers())
             return
+        if path == "/api/bookmarks":
+            proj = self._project_from_q()
+            self._send_json(proj.load_bookmarks())
+            return
         if path == "/api/streamlines":
             proj = self._project_from_q()
             self._send_json(C.get_streamlines(proj) if proj.has_climate_output() else {"type": "FeatureCollection", "features": []})
@@ -1033,6 +1037,36 @@ class Handler(BaseHTTPRequestHandler):
                 proj.save_state()
             self._send_json({"ok": True, "overrides": proj.load_overrides(),
                              "state": build_state(proj)})
+            return
+
+        if path == "/api/bookmarks":
+            proj = self._project_from_body(body)
+            doc = proj.load_bookmarks()
+            action = str(body.get("action") or "add")
+            if action == "add":
+                name = str(body.get("name") or "未命名地点").strip()[:40] or "未命名地点"
+                try:
+                    lon = max(-180.0, min(180.0, float(body.get("lon", 0.0))))
+                    lat = max(-90.0, min(90.0, float(body.get("lat", 0.0))))
+                except (TypeError, ValueError):
+                    raise ApiError("lon/lat required")
+                bid = str(body.get("id") or ("bm_" + uuid.uuid4().hex[:8]))
+                doc["bookmarks"] = [b for b in doc.get("bookmarks", []) if b.get("id") != bid]
+                doc["bookmarks"].append({
+                    "id": bid, "name": name, "lon": lon, "lat": lat,
+                    "created_ms": int(time.time() * 1000),
+                })
+            elif action == "remove":
+                bid = str(body.get("id") or "")
+                doc["bookmarks"] = [b for b in doc.get("bookmarks", []) if b.get("id") != bid]
+            elif action == "rename":
+                bid = str(body.get("id") or "")
+                name = str(body.get("name") or "未命名地点").strip()[:40] or "未命名地点"
+                for b in doc.get("bookmarks", []):
+                    if b.get("id") == bid:
+                        b["name"] = name
+            proj.save_bookmarks(doc)
+            self._send_json({"ok": True, "bookmarks": proj.load_bookmarks()})
             return
 
         if path == "/api/climate/recompute":

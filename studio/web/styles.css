@@ -358,7 +358,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:24px
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.error{border-color:rgba(207,106,106,.7);color:#f3c9c9}
 .ui-chrome{transition:opacity .18s ease,transform .18s ease}
-body.ui-hidden #top,body.ui-hidden #settingsDrawer,body.ui-hidden #leftBar,body.ui-hidden #rightBar,body.ui-hidden #toolRail,body.ui-hidden #undoBar,body.ui-hidden #modePill,body.ui-hidden #plotLabel,body.ui-hidden #legend,body.ui-hidden #layerPill,body.ui-hidden #zoomControls,body.ui-hidden #hoverTip{opacity:0!important}
+body.ui-hidden #top,body.ui-hidden #settingsDrawer,body.ui-hidden #leftBar,body.ui-hidden #rightBar,body.ui-hidden #toolRail,body.ui-hidden #undoBar,body.ui-hidden #modePill,body.ui-hidden #plotLabel,body.ui-hidden #legend,body.ui-hidden #layerPill,body.ui-hidden #zoomControls,body.ui-hidden #hoverTip,body.ui-hidden #scaleBar,body.ui-hidden #compassRose{opacity:0!important}
 body.ui-hidden #toolRail{transform:translateX(-10px)}
 body.ui-hidden #undoBar{transform:translateY(8px)}
 body.ui-hidden #top{transform:translateY(-10px)}
@@ -386,4 +386,62 @@ body.ui-hidden .ui-chrome,body.ui-hidden .ui-chrome *{pointer-events:none!import
 @media (max-width:1100px){
   #layerPill button{padding:3px 7px}
   #undoBar{max-width:calc(100vw - 190px)}
+}
+
+/* ================= UI v2 P2 · 探查与图例整合浮卡 / 气候图 / 胶囊 / 比例尺 / 指南针 / 书签 ================= */
+
+/* 悬停：左下极简 1 行胶囊（tabular-nums 等宽防抖动） */
+#hoverTip{position:absolute;left:16px;top:auto;bottom:46px;right:auto;display:none;width:max-content;max-width:min(560px,calc(100vw - 420px));border:1px solid rgba(217,180,108,.38);border-radius:999px;padding:5px 14px;font-size:11.5px;color:#d5e0ea;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 10px 26px rgba(0,0,0,.45);pointer-events:none;z-index:30;font-variant-numeric:tabular-nums}
+#hoverTip .cap-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--gold);margin-right:6px;vertical-align:middle}
+#hoverTip .cap-sep{opacity:.45;margin:0 6px}
+#hoverTip b{color:var(--gold2);font-weight:600}
+#hoverTip .cap-src{opacity:.7;font-size:10.5px}
+
+/* 动态 cos(lat) 比例尺 + 指南针玫瑰 */
+#scaleBar{position:absolute;right:122px;bottom:14px;display:flex;align-items:center;gap:8px;z-index:12;pointer-events:none;color:#cddaE7;font-size:10.5px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px rgba(0,0,0,.85)}
+#scaleBarLine{display:block;height:7px;width:80px;border:1px solid rgba(255,255,255,.7);border-top:none;box-shadow:0 1px 0 rgba(0,0,0,.55)}
+#compassRose{position:absolute;right:56px;bottom:10px;z-index:12;pointer-events:none;opacity:.95;filter:drop-shadow(0 4px 10px rgba(0,0,0,.55))}
+
+/* 探查详情：复制 / 钉点 / 对比 / 气候图 */
+.probe-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px;padding-top:7px;border-top:1px solid rgba(255,255,255,.08)}
+.probe-actions button{font-size:10.5px;padding:4px 8px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:#18202c;color:#cddaE7;cursor:pointer;white-space:nowrap}
+.probe-actions button:hover{border-color:rgba(217,180,108,.5);background:#1d2735;color:#f0e6cf}
+.probe-actions button:disabled{opacity:.45;cursor:not-allowed}
+.probe-actions .sep{width:1px;height:16px;align-self:center;background:rgba(255,255,255,.12);margin:0 2px}
+.probe-compare{margin-top:8px;display:none;flex-direction:column;gap:6px;padding:7px 8px;border:1px solid rgba(127,227,255,.16);border-radius:9px;background:rgba(127,227,255,.05)}
+.probe-compare.on{display:flex}
+.probe-compare .cmp-head{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--gold2)}
+.probe-compare .cmp-grid{display:grid;grid-template-columns:auto 1fr 1fr;gap:3px 8px;font-size:11px}
+.probe-compare .cmp-grid .k{color:var(--muted)}
+.probe-compare .cmp-grid .v{text-align:right;color:#e0e9f2;font-variant-numeric:tabular-nums}
+.probe-compare .cmp-grid .v b{color:var(--gold2)}
+.probe-climograph{margin-top:8px}
+.probe-climograph .climograph-svg{display:block;width:100%;height:auto;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.08);border-radius:9px}
+.probe-climograph .clim-empty{padding:13px 11px;border:1px dashed rgba(217,180,108,.34);border-radius:9px;color:#d8c295;font-size:11.5px;line-height:1.6;text-align:center;background:rgba(217,180,108,.05)}
+.probe-climograph .clim-empty .clim-mode{display:block;margin-top:5px;color:#9fb0c4;font-size:10.5px}
+.probe-climograph .clim-caption{margin-top:4px;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.probe-fold{margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)}
+.probe-fold summary{cursor:pointer;font-size:11px;color:var(--gold2);list-style:none;user-select:none;outline:none}
+.probe-fold summary::-webkit-details-marker{display:none}
+.probe-fold summary::before{content:'\25B8 '}
+.probe-fold[open] summary::before{content:'\25BE '}
+.probe-fold .probe-explain{margin-top:6px;border-top:none;padding-top:0}
+
+/* 书签 / 图钉 */
+.bookmark-card{border-color:rgba(217,180,108,.18)}
+.bookmark-add{display:flex;gap:5px;margin-bottom:6px}
+.bookmark-add input{flex:1 1 auto;min-width:0;font-size:11px;padding:4px 7px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:#101720;color:#d7e2ec}
+.bookmark-add button{font-size:10.5px;padding:4px 8px;white-space:nowrap}
+.bookmark-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow-y:auto}
+.bookmark-item{display:flex;align-items:center;gap:6px;font-size:11px;color:#d5e0ea;padding:4px 6px;border-radius:7px;background:rgba(255,255,255,.03)}
+.bookmark-item .bm-name{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.bookmark-item .bm-name:hover{color:var(--gold2);text-decoration:underline}
+.bookmark-item .bm-coord{color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.bookmark-item .bm-del{border:none;background:transparent;color:#7d8fa1;font-size:13px;line-height:1;cursor:pointer;padding:0 3px}
+.bookmark-item .bm-del:hover{color:#e08a8a}
+
+body.ui-hidden #scaleBar,body.ui-hidden #compassRose{opacity:0!important}
+@media (max-width:1100px){
+  #scaleBar{right:110px}
+  #compassRose{right:48px}
 }

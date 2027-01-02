@@ -55,6 +55,11 @@
     humanStats: null,
     selectedRiverId: null,
     hover: { active: false, lon: 0, lat: 0, data: null },
+    probe: { pinned: false, data: null, lon: null, lat: null },
+    pins: { A: null, B: null },
+    bookmarks: [],
+    scaleBarState: null,
+    panMoved: false,
     pointer: { x: 0, y: 0, inside: false },
     drag: null,
     terrainBusy: false,
@@ -482,6 +487,7 @@
     requestAnimationFrame(function () {
       App.renderQueued = false;
       render();
+      updateScaleBar();
     });
   }
 
@@ -1738,6 +1744,20 @@
       App.prefsReady = true;
     }
     updateUndoUI();
+    loadBookmarks();
+    // reset the pinned probe / A-B pins when the project changes
+    App.probe = { pinned: false, data: null, lon: null, lat: null };
+    App.pins = { A: null, B: null };
+    updateProbeUI();
+    renderCompare();
+    renderClimograph(null);
+    var pc = $('probeContent');
+    if (pc) {
+      pc.innerHTML = '将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。';
+      pc.classList.add('probe-empty');
+    }
+    var pcoord = $('probeCoords');
+    if (pcoord) pcoord.textContent = '—';
     // default override form coords if none
   }
   async function refreshState(preserveLayer) {
@@ -1808,20 +1828,17 @@
     var soilTxt = (d.soil_moisture !== null && d.soil_moisture !== undefined)
       ? ('土壤湿度 <b>' + fmt(d.soil_moisture, 3) + '</b> · ' + esc(d.soil_note || ''))
       : (d.is_land ? '土壤湿度 —（暂无气候输出）' : '土壤湿度 —（海洋格不参与陆地土壤湿度）');
-    var html = '<div class="tipHead">经度 <b>' + fmt(d.lon, 2) + '°</b> · 纬度 <b>' + fmt(d.lat, 2) + '°</b> · ' +
-      esc(d.surface || (d.is_land ? '陆地' : '海洋')) + ' · 海拔 <b>' + fmt(d.elevation_m, 0) + ' m</b></div>' +
-      climateLineHTML(d) +
-      '<div class="tipStats">年均温 <b>' + fmt(d.annual_temp_c, 2) + '°C</b> · 年降水 <b>' + fmt(d.annual_precip_mm, 0) +
-      ' mm</b> · 最冷/最热月 ' + fmt(d.coldest_month_c, 1) + ' / ' + fmt(d.hottest_month_c, 1) + '°C</div>' +
-      '<div class="tipSoil">' + soilTxt + '</div>' +
-      '<div class="tipExplain"><span class="uuzTag">' + esc(d.explain_source || 'explain') + '</span>' + esc(d.explanation || '') + '</div>';
-    tip.innerHTML = html;
+    // 左下极简 1 行胶囊：坐标 · 地貌 · 气候 · 年均温/年降水 · 土壤湿度 · 解释来源
+    var cap = '<span class="cap-dot"></span>' +
+      fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°' +
+      '<span class="cap-sep">·</span>' + esc(d.surface || (d.is_land ? '陆地' : '海洋')) + ' ' + fmt(d.elevation_m, 0) + ' m' +
+      '<span class="cap-sep">·</span>' + esc(d.climate_name || (d.is_land ? '未知气候' : '海洋格（仅 SST）')) +
+      '<span class="cap-sep">·</span>年均温 <b>' + fmt(d.annual_temp_c, 2) + '°C</b>' +
+      '<span class="cap-sep">·</span>年降水 <b>' + fmt(d.annual_precip_mm, 0) + ' mm</b>' +
+      '<span class="cap-sep">·</span>' + soilTxt +
+      '<span class="cap-sep">·</span><span class="cap-src">' + esc(d.explain_source || 'explain') + '</span>';
+    tip.innerHTML = cap;
     tip.style.display = 'block';
-    var cw = App.canvasSize.w, ch = App.canvasSize.h;
-    var left = Math.min(Math.max(h.x + 16, 8), Math.max(8, cw - 452));
-    var top = Math.min(Math.max(h.y + 14, 8), Math.max(8, ch - 250));
-    tip.style.left = left + 'px';
-    tip.style.top = top + 'px';
     // right probe card
     $('probeCoords').textContent = fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°';
     var probe = '<div class="probe-grid">' +
@@ -1834,9 +1851,309 @@
       '</div>' + climateLineHTML(d) +
       '<div class="probe-soil">' + soilTxt + '</div>' +
       (d.override_note ? '<div class="probe-soil" style="background:rgba(217,180,108,.09);border-color:rgba(217,180,108,.3);color:#f0dcb4">手动覆写：' + esc(d.override_note) + '</div>' : '') +
-      '<div class="probe-explain"><span class="uuzTag">' + esc(d.explain_source || 'explain') + '</span>' + esc(d.explanation || '') + '</div>';
+      '<details class="probe-fold" data-testid="probe-explain-fold"><summary>成因详述</summary>' +
+      '<div class="probe-explain"><span class="uuzTag">' + esc(d.explain_source || 'explain') + '</span>' + esc(d.explanation || '') + '</div>' +
+      '</details>';
     $('probeContent').innerHTML = probe;
     $('probeContent').classList.remove('probe-empty');
+    if (!App.probe.pinned) renderClimograph(d);
+  }
+
+  /* ---------------- UI v2 P2 · 探查固定 / 复制 / 气候图 / A-B 对比 / 比例尺 / 书签 ---------------- */
+  function hasMonthlySeries(d) {
+    return !!(d && d.has_monthly && Array.isArray(d.monthly_temp_c) && d.monthly_temp_c.length === 12);
+  }
+  function renderClimograph(d) {
+    var box = $('probeClimograph');
+    if (!box) return;
+    if (!d) {
+      box.innerHTML = '<div class="clim-empty">尚无气候数据 · 点「重算气候」<span class="clim-mode">未选中探查点</span></div>';
+      return;
+    }
+    if (hasMonthlySeries(d) && window.StudioClimograph) {
+      var svg = window.StudioClimograph.render({
+        temp: d.monthly_temp_c,
+        precip: d.monthly_precip_mm,
+        title: '12 个月气候图'
+      });
+      if (svg) {
+        box.innerHTML = svg + '<div class="clim-caption">12 个月降水（蓝柱）与月均温（珊瑚红折线）· ' +
+          fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°</div>';
+        return;
+      }
+    }
+    if (d.climate_available && (d.annual_temp_c !== null || d.annual_precip_mm !== null)) {
+      box.innerHTML = '<div class="clim-empty">仅年均值模式<span class="clim-mode">年均温 ' +
+        fmt(d.annual_temp_c, 2) + '°C · 年降水 ' + fmt(d.annual_precip_mm, 0) + ' mm（缺 12 个月序列）</span></div>';
+      return;
+    }
+    box.innerHTML = '<div class="clim-empty">尚无气候数据 · 点「重算气候」<span class="clim-mode">' +
+      esc(d.surface || '') + ' · 海拔 ' + fmt(d.elevation_m, 0) + ' m</span></div>';
+  }
+  function probePayload() {
+    if (App.probe.pinned && App.probe.data) return App.probe.data;
+    return (App.hover.active && App.hover.data) ? App.hover.data : null;
+  }
+  function updateProbeUI() {
+    var st = $('probePinState');
+    if (st) st.textContent = App.probe.pinned ? '已固定' : '未固定';
+  }
+  async function pinAt(lon, lat) {
+    if (!App.state) return false;
+    try {
+      var data = await api('/api/explain?project=' + enc(App.state.name) + '&lon=' + Number(lon).toFixed(2) + '&lat=' + Number(lat).toFixed(2));
+      App.probe = { pinned: true, data: data, lon: Number(lon), lat: Number(lat) };
+      App.hover = { active: true, lon: Number(lon), lat: Number(lat), data: data, x: App.pointer.x, y: App.pointer.y };
+      updateProbeUI();
+      renderHover();
+      renderClimograph(data);
+      showToast('已固定探查点：' + fmt(lon, 2) + '°, ' + fmt(lat, 2) + '°');
+      return true;
+    } catch (e) {
+      showToast('探查失败：' + e.message, true);
+      return false;
+    }
+  }
+  function pinProbe() {
+    if (!App.hover.active || !App.hover.data) {
+      showToast('先把指针移到地图上再固定', true);
+      return false;
+    }
+    App.probe = { pinned: true, data: App.hover.data, lon: App.hover.lon, lat: App.hover.lat };
+    updateProbeUI();
+    renderClimograph(App.probe.data);
+    showToast('已固定探查点：' + fmt(App.hover.lon, 2) + '°, ' + fmt(App.hover.lat, 2) + '°');
+    return true;
+  }
+  function legacyCopy(text, ok) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'readonly');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* clipboard unavailable */ }
+    document.body.removeChild(ta);
+    ok();
+  }
+  function copyToClipboard(text, label) {
+    if (!text) { showToast('没有可复制的内容', true); return false; }
+    var ok = function () { showToast('已复制' + (label ? ' ' + label : '')); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, function () { legacyCopy(text, ok); });
+      return true;
+    }
+    legacyCopy(text, ok);
+    return true;
+  }
+  function copyCoord() {
+    var d = probePayload();
+    if (!d) { showToast('没有探查点', true); return false; }
+    return copyToClipboard('经度 ' + fmt(d.lon, 4) + '°, 纬度 ' + fmt(d.lat, 4) + '°', '坐标');
+  }
+  function copyGeoJSON() {
+    var d = probePayload();
+    if (!d) { showToast('没有探查点', true); return false; }
+    var gj = {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [Number(d.lon), Number(d.lat)] },
+      properties: {
+        elevation_m: d.elevation_m,
+        surface: d.surface,
+        climate_code: d.climate_code,
+        climate_name: d.climate_name,
+        annual_temp_c: d.annual_temp_c,
+        annual_precip_mm: d.annual_precip_mm,
+        soil_moisture: d.soil_moisture,
+        explain_source: d.explain_source
+      }
+    };
+    return copyToClipboard(JSON.stringify(gj, null, 2), 'GeoJSON');
+  }
+  function copyRow() {
+    var d = probePayload();
+    if (!d) { showToast('没有探查点', true); return false; }
+    var head = 'lon,lat,elevation_m,surface,climate_code,climate_name,annual_temp_c,annual_precip_mm,soil_moisture';
+    var row = [d.lon, d.lat, d.elevation_m, d.surface, d.climate_code || '', d.climate_name || '',
+      d.annual_temp_c, d.annual_precip_mm, d.soil_moisture].join(',');
+    return copyToClipboard(head + '\n' + row, '数据行');
+  }
+  function setPin(slot) {
+    if (!App.hover.active || !App.hover.data) { showToast('先把指针移到地图上再钉点', true); return false; }
+    App.pins[slot] = { lon: App.hover.lon, lat: App.hover.lat, data: App.hover.data };
+    renderCompare();
+    showToast('已钉为 ' + slot + ' 点');
+    return true;
+  }
+  function renderCompare() {
+    var box = $('probeCompare');
+    if (!box) return;
+    var A = App.pins.A, B = App.pins.B;
+    if (!A && !B) { box.classList.remove('on'); box.innerHTML = ''; return; }
+    box.classList.add('on');
+    var rows = [
+      ['坐标', function (p) { return fmt(p.lon, 2) + '°, ' + fmt(p.lat, 2) + '°'; }],
+      ['气候', function (p) { return (p.data.climate_code || '—') + ' ' + (p.data.climate_name || '—'); }],
+      ['年均温', function (p) { return fmt(p.data.annual_temp_c, 2) + '°C'; }],
+      ['年降水', function (p) { return fmt(p.data.annual_precip_mm, 0) + ' mm'; }],
+      ['海拔', function (p) { return fmt(p.data.elevation_m, 0) + ' m'; }]
+    ];
+    var html = '<div class="cmp-head"><span>A 点</span><span>B 点</span></div><div class="cmp-grid">';
+    for (var i = 0; i < rows.length; i++) {
+      html += '<div class="k">' + rows[i][0] + '</div>' +
+        '<div class="v">' + (A ? esc(rows[i][1](A)) : '—') + '</div>' +
+        '<div class="v">' + (B ? esc(rows[i][1](B)) : '—') + '</div>';
+    }
+    box.innerHTML = html + '</div>';
+  }
+  function updateScaleBar() {
+    var label = $('scaleBarLabel'), line = $('scaleBarLine');
+    if (!label || !line) return;
+    var cw = App.canvasSize.w, ch = App.canvasSize.h;
+    var aspect = worldAspect();
+    var cLat = 90 - ((ch / 2 - App.view.offY) / (App.view.scale * aspect)) * 180;
+    var R = 6371;
+    if (App.state && App.state.planet_params && App.state.planet_params.radius_km) {
+      R = Number(App.state.planet_params.radius_km) || R;
+    }
+    // App.view.scale = 整个 360° 经度幅宽的像素数，故 1° lon = scale/360 px
+    var kmPerDeg = Math.PI / 180 * R * Math.cos(cLat * Math.PI / 180);
+    var kmPerPx = kmPerDeg * 360 / Math.max(1e-6, App.view.scale);
+    if (!(kmPerPx > 0) || !isFinite(kmPerPx)) { label.textContent = '— km'; return; }
+    var rawKm = kmPerPx * 96;
+    var exp = Math.floor(Math.log(rawKm) / Math.LN10);
+    var base = Math.pow(10, exp);
+    var f = rawKm / base;
+    var nice = (f < 1.5 ? 1 : (f < 3.5 ? 2 : (f < 7.5 ? 5 : 10))) * base;
+    var px = nice / kmPerPx;
+    if (px < 26) { nice = nice * 2; px = nice / kmPerPx; }
+    var txt = (nice >= 1000 ? (nice / 1000) + ' 千 km' : nice + ' km');
+    var key = txt + '|' + px.toFixed(1);
+    if (App.scaleBarState === key) return;
+    App.scaleBarState = key;
+    label.textContent = txt;
+    line.style.width = px.toFixed(1) + 'px';
+  }
+  function focusPoint(lon, lat, mult) {
+    if (!App.state) return null;
+    var fit = getFitScale();
+    var s = Math.max(fit * 0.8, Math.min(fit * 40, fit * Number(mult || 8)));
+    var cw = App.canvasSize.w, ch = App.canvasSize.h;
+    var aspect = worldAspect();
+    App.view.scale = s;
+    App.view.offX = cw / 2 - ((lon + 180) / 360) * s;
+    App.view.offY = ch / 2 - ((90 - lat) / 180) * s * aspect;
+    App.view.fitted = false;
+    requestRender();
+    return { scale: s, offX: App.view.offX, offY: App.view.offY };
+  }
+  function bookmarkListFrom(doc) {
+    if (!doc) return [];
+    if (Array.isArray(doc)) return doc;
+    if (Array.isArray(doc.bookmarks)) return doc.bookmarks;
+    if (doc.bookmarks && Array.isArray(doc.bookmarks.bookmarks)) return doc.bookmarks.bookmarks;
+    return [];
+  }
+  async function loadBookmarks() {
+    if (!App.state) return [];
+    try {
+      var doc = await api('/api/bookmarks?project=' + enc(App.state.name));
+      App.bookmarks = bookmarkListFrom(doc);
+    } catch (e) {
+      App.bookmarks = [];
+    }
+    renderBookmarks();
+    return App.bookmarks;
+  }
+  function renderBookmarks() {
+    var box = $('bookmarkList');
+    if (!box) return;
+    var cnt = $('bookmarkCount');
+    if (cnt) cnt.textContent = String(App.bookmarks.length);
+    if (!App.bookmarks.length) {
+      box.innerHTML = '<div class="hint">尚无书签：点击地图固定一点后在此命名保存。</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < App.bookmarks.length; i++) {
+      var b = App.bookmarks[i] || {};
+      html += '<div class="bookmark-item" data-testid="bookmark-item" data-bm-id="' + esc(b.id || '') + '">' +
+        '<span class="bm-name" data-bm-jump="' + esc(b.id || '') + '" title="跳转到书签">' + esc(b.name || '未命名') + '</span>' +
+        '<span class="bm-coord">' + fmt(b.lon, 2) + ', ' + fmt(b.lat, 2) + '</span>' +
+        '<button class="bm-del" data-bm-del="' + esc(b.id || '') + '" title="删除书签">×</button></div>';
+    }
+    box.innerHTML = html;
+  }
+  async function saveBookmark() {
+    var lon = null, lat = null;
+    if (App.probe.pinned && App.probe.lon !== null) { lon = App.probe.lon; lat = App.probe.lat; }
+    else if (App.hover.active) { lon = App.hover.lon; lat = App.hover.lat; }
+    if (lon === null || lat === null) { showToast('先把指针移到地图上再存书签', true); return false; }
+    var input = $('bookmarkName');
+    var name = (input && input.value && input.value.trim())
+      ? input.value.trim()
+      : ('点位 ' + fmt(lon, 2) + '°, ' + fmt(lat, 2) + '°');
+    try {
+      var res = await post('/api/bookmarks', { project: App.state.name, action: 'add', name: name, lon: lon, lat: lat });
+      App.bookmarks = bookmarkListFrom(res && res.bookmarks ? res.bookmarks : res);
+      renderBookmarks();
+      if (input) input.value = '';
+      showToast('书签已保存到工程：' + name);
+      return true;
+    } catch (e) {
+      showToast('书签保存失败：' + e.message, true);
+      return false;
+    }
+  }
+  async function deleteBookmark(id) {
+    try {
+      var res = await post('/api/bookmarks', { project: App.state.name, action: 'remove', id: id });
+      App.bookmarks = bookmarkListFrom(res && res.bookmarks ? res.bookmarks : res);
+      renderBookmarks();
+      showToast('书签已删除');
+      return true;
+    } catch (e) {
+      showToast('书签删除失败：' + e.message, true);
+      return false;
+    }
+  }
+  function jumpBookmark(id) {
+    for (var i = 0; i < App.bookmarks.length; i++) {
+      var b = App.bookmarks[i] || {};
+      if (b.id === id) {
+        focusPoint(Number(b.lon), Number(b.lat), 8);
+        showToast('已跳转：' + (b.name || '书签'));
+        return true;
+      }
+    }
+    return false;
+  }
+  function bindP2Events() {
+    var bind = function (id, fn) {
+      var el = $(id);
+      if (el) el.addEventListener('click', fn);
+    };
+    bind('btnCopyCoord', copyCoord);
+    bind('btnCopyGeoJSON', copyGeoJSON);
+    bind('btnCopyRow', copyRow);
+    bind('btnPinA', function () { setPin('A'); });
+    bind('btnPinB', function () { setPin('B'); });
+    bind('btnAddBookmark', saveBookmark);
+    bind('btnBookmarkAdd', saveBookmark);
+    var list = $('bookmarkList');
+    if (list) {
+      list.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.getAttribute) return;
+        var del = t.getAttribute('data-bm-del');
+        if (del) { deleteBookmark(del); return; }
+        var jump = t.getAttribute('data-bm-jump');
+        if (jump) jumpBookmark(jump);
+      });
+    }
+    renderClimograph(null);
+    updateProbeUI();
   }
 
   /* ---------------- mode / layer handlers ---------------- */
@@ -2700,6 +3017,7 @@
     if (e.button !== 0 || !App.state) return;
     var p = mousePos(e);
     App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
+    App.panMoved = false;
     hideHover();
     var spaceActive = !!App.spacePan || (App.sm && App.sm.getTransient() === 'space_pan');
     if (spaceActive || App.mode === 'pan' || App.mode === 'human' || App.mode === 'override') {
@@ -2843,6 +3161,7 @@
     stopInteractionLoop();
     if (d.type === 'pan') {
       App.drag = null;
+      App.panMoved = !!d.moved;
       if (App.sm && App.sm.getTransient() === 'dragging') App.sm.clearTransient('dragging');
       updateCursor();
       if (d.space || App.spacePan || (App.sm && App.sm.getTransient() === 'space_pan')) {
@@ -3306,7 +3625,14 @@
         App.debug.spacePanClicksSwallowed = (App.debug.spacePanClicksSwallowed || 0) + 1;
         e.preventDefault();
         e.stopPropagation();
+        return;
       }
+      if (!App.state || App.mode !== 'pan') return;
+      if (App.panMoved) { App.panMoved = false; return; }
+      var cp = mousePos(e);
+      if (!insideWorld(cp.x, cp.y)) return;
+      var cll = screenToLonLat(cp.x, cp.y);
+      pinAt(Math.max(-180, Math.min(180, negLon(cll.lon))), clampLat(cll.lat));
     }, true);
     canvas.addEventListener('dblclick', function (e) {
       if (!App.state) return;
@@ -3810,9 +4136,45 @@
         App.pointer.x = p.x; App.pointer.y = p.y;
         await doHover(p.x, p.y);
         return { x: p.x, y: p.y };
-      }
+      },
+      pinProbe: function () { return pinProbe(); },
+      pinAt: function (lon, lat) { return pinAt(lon, lat); },
+      getProbe: function () {
+        var d = probePayload();
+        if (!d) return null;
+        return {
+          lon: d.lon, lat: d.lat, elevation_m: d.elevation_m, surface: d.surface,
+          climate_code: d.climate_code, climate_name: d.climate_name,
+          annual_temp_c: d.annual_temp_c, annual_precip_mm: d.annual_precip_mm,
+          soil_moisture: d.soil_moisture, has_monthly: !!d.has_monthly,
+          monthly_temp_c: d.monthly_temp_c, monthly_precip_mm: d.monthly_precip_mm,
+          climate_available: !!d.climate_available,
+          pinned: !!App.probe.pinned
+        };
+      },
+      getClimographSVG: function () {
+        var box = $('probeClimograph');
+        var svg = box ? box.querySelector('svg') : null;
+        return svg ? svg.outerHTML : '';
+      },
+      getPins: function () { return { A: App.pins.A, B: App.pins.B }; },
+      listBookmarks: function () { return loadBookmarks(); },
+      addBookmark: function (name) {
+        var input = $('bookmarkName');
+        if (name && input) input.value = name;
+        return saveBookmark();
+      },
+      jumpBookmark: function (id) { return jumpBookmark(id); },
+      focusPoint: function (lon, lat, mult) { return focusPoint(lon, lat, mult); },
+      getScaleBar: function () {
+        var lb = $('scaleBarLabel'), ln = $('scaleBarLine');
+        return { label: lb ? lb.textContent : '', width: ln ? ln.style.width : '' };
+      },
+      copyProbeCoord: copyCoord,
+      copyProbeGeoJSON: copyGeoJSON,
+      copyProbeRow: copyRow
     };
   }
 
-  window.addEventListener('DOMContentLoaded', init);
+  window.addEventListener('DOMContentLoaded', function () { init(); bindP2Events(); });
 })();

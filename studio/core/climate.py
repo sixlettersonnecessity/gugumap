@@ -914,6 +914,36 @@ def _wind_name(u, v):
     return f"{dirs[int((ang + 22.5) // 45) % 8]} {sp:.1f} m/s"
 
 
+def _monthly_series(arr):
+    """12 monthly values as plain floats.
+
+    Unknown stays unknown: non-finite / unreadable entries become None (never 0).
+    """
+    out = []
+    for v in np.asarray(arr).reshape(-1)[:12]:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            out.append(None)
+            continue
+        out.append(round(f, 2) if math.isfinite(f) else None)
+    return out
+
+
+def _uuz_annual(payload, key):
+    """Annual mean from an uuz payload, or None when unknown."""
+    if not payload:
+        return None
+    v = payload.get(key)
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return round(f, 2) if math.isfinite(f) else None
+
+
 def explain_point(project, lon, lat, uuz_payload=None):
     """Combine local high-res downscaled fields with uuz explain payload."""
     lon = ((float(lon) + 180.0) % 360.0) - 180.0
@@ -948,7 +978,22 @@ def explain_point(project, lon, lat, uuz_payload=None):
         "override_note": None,
         "uuz_temps": (uuz_payload or {}).get("annual_temp_c"),
         "uuz_precip": (uuz_payload or {}).get("annual_precip_mm"),
+        # ---- 12-month series (studio-side backward-compatible fill for the SVG climograph) ----
+        "monthly_temp_c": None,
+        "monthly_precip_mm": None,
+        "has_monthly": False,
+        "climate_available": False,
     }
+    if d is None:
+        # no climate field: fall back to annual-only means when the backend still reports them
+        _ut = _uuz_annual(uuz_payload, "annual_temp_c")
+        _up = _uuz_annual(uuz_payload, "annual_precip_mm")
+        if _ut is not None:
+            result["annual_temp_c"] = _ut
+            result["climate_available"] = True
+        if _up is not None:
+            result["annual_precip_mm"] = _up
+            result["climate_available"] = True
     if d is not None:
         idx = int(d["classes"][y, x])
         if idx < len(PEEL_CLASSES):
@@ -960,6 +1005,10 @@ def explain_point(project, lon, lat, uuz_payload=None):
         p = d["precip"][:, y, x]
         result["annual_temp_c"] = round(float(np.nanmean(t)), 2)
         result["annual_precip_mm"] = round(float(np.nansum(p)), 1)
+        result["monthly_temp_c"] = _monthly_series(t)
+        result["monthly_precip_mm"] = _monthly_series(p)
+        result["has_monthly"] = True
+        result["climate_available"] = True
         result["coldest_month_c"] = round(float(np.nanmin(t)), 2)
         result["hottest_month_c"] = round(float(np.nanmax(t)), 2)
         if is_land:
