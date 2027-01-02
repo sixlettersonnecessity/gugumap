@@ -50,6 +50,8 @@ body.frosted #zoomControls button,
 body.frosted #hoverTip,
 body.frosted #progressOverlay,
 body.frosted #settingsDrawer,
+body.frosted #toolRail,
+body.frosted #undoBar,
 body.frosted .dropdown-menu,
 body.frosted .modal,
 body.frosted #toast{
@@ -96,28 +98,43 @@ body.frosted .modal-overlay{backdrop-filter:blur(8px);-webkit-backdrop-filter:bl
 .switch input:checked + .switch-track{background:rgba(217,180,108,.25);border-color:rgba(217,180,108,.6)}
 .switch input:checked + .switch-track::after{left:15px;background:var(--gold2)}
 
-/* floating docks */
-.dock{position:absolute;top:54px;bottom:66px;display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:55;min-height:0}
-.dock-left{left:10px;width:clamp(240px,21vw,288px)}
-.dock-right{right:10px;width:clamp(260px,23vw,320px)}
-.dock-tab{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:999px;font-size:10.5px;color:#c8d4e2;pointer-events:auto;background:#141a24;cursor:pointer;flex:0 0 auto}
+/* 48px vertical Figma-style tool rail */
+#toolRail{position:absolute;left:10px;top:54px;width:48px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 0;border-radius:14px;pointer-events:auto;z-index:56;flex:0 0 auto}
+.rail-btn{position:relative;width:38px;height:38px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:10px;background:transparent;border:1px solid transparent;white-space:normal;flex:0 0 auto}
+.rail-btn .ico{font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.04)}
+.rail-btn .rail-key{position:absolute;right:2px;bottom:1px;font-size:8px;line-height:1;color:#7f91a4;font-variant-numeric:tabular-nums;pointer-events:none}
+.rail-btn:hover{border-color:rgba(217,180,108,.4);background:#1b2838}
+.rail-btn.active{background:linear-gradient(180deg,rgba(217,180,108,.22),rgba(217,180,108,.07));border-color:rgba(217,180,108,.68);box-shadow:inset 0 0 0 1px rgba(217,180,108,.15),0 4px 14px rgba(0,0,0,.24)}
+.rail-btn.active .ico{background:rgba(217,180,108,.2)}
+.rail-btn.active .rail-key{color:var(--gold2)}
+.rail-sep{width:24px;height:1px;background:var(--line2);margin:3px 0;flex:0 0 auto}
+.rail-util{width:38px;height:34px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:10px;background:transparent;border:1px solid transparent;font-size:15px;color:#c8d4e2;flex:0 0 auto}
+.rail-util:hover{border-color:rgba(217,180,108,.4);background:#1b2838}
+.rail-util[aria-pressed="true"],.rail-util.active{background:rgba(127,227,255,.14);border-color:rgba(127,227,255,.55);color:#d9f6ff}
+
+/* floating cards (max 1 left: tool OR light; 1 right: probe/legend) */
+.dock{position:absolute;top:54px;bottom:66px;display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:55;min-height:0;width:clamp(240px,22vw,320px)}
+.dock-left{left:68px}
+.dock-right{right:10px}
+.dock-tab{display:none;align-items:center;justify-content:center;gap:3px;width:40px;min-height:84px;padding:6px 2px;border-radius:10px;font-size:10.5px;line-height:1.3;color:#c8d4e2;pointer-events:auto;background:#141a24;cursor:pointer;flex:0 0 auto;flex-direction:column;text-align:center;white-space:normal}
+.dock-tab:hover{border-color:rgba(217,180,108,.55)}
 .dock-right .dock-tab{align-self:flex-end}
-.dock-content{display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto;padding-right:2px;pointer-events:none}
-.dock-content .card,.dock-content button,.dock-content input,.dock-content select,.dock-content .panel-title,.dock-content .mode-btn,.dock-content .river-item,.dock-content .probe-card,.dock-content .river-list,.dock-content .field label,.dock-content .check-row{pointer-events:auto}
+.dock-content{display:flex;flex-direction:column;gap:8px;min-height:0;flex:1 1 auto;overflow-y:auto;padding-right:2px;pointer-events:none}
+.dock-content .card,.dock-content button,.dock-content input,.dock-content select,.dock-content .panel-title,.dock-content .river-item,.dock-content .probe-card,.dock-content .river-list,.dock-content .field label,.dock-content .check-row,.dock-content .dock-collapse,.dock-content .folded-badge{pointer-events:auto}
 .dock-content .mode-panel{pointer-events:none}
 .dock-content .mode-panel > .card{pointer-events:auto}
-.dock.collapsed{width:auto!important;bottom:auto;gap:0}
+.dock.collapsed{width:40px!important;bottom:auto;gap:0}
 .dock.collapsed .dock-content{display:none}
+.dock.collapsed .dock-tab{display:flex}
+.dock-toolbar{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex:0 0 auto;pointer-events:none;min-height:24px}
+.dock-toolbar-right{justify-content:flex-end}
+.dock-collapse{font-size:10.5px;padding:2px 8px;border-radius:999px;color:#c8d4e2;background:#141a24;border:1px solid var(--line2);line-height:1.4}
+.folded-badge{width:40px;height:40px;padding:2px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:10px;line-height:1.2;text-align:center;color:var(--gold2);background:rgba(217,180,108,.10);border:1px solid rgba(217,180,108,.45);white-space:normal}
+.folded-badge:hover{background:rgba(217,180,108,.2)}
+.tool-card-wrap{display:flex;flex-direction:column;gap:8px;pointer-events:none}
+#panelLight{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
 .panel-title{font-size:11.5px;color:var(--gold);font-weight:700;letter-spacing:.5px;padding:2px 2px 0;display:flex;justify-content:space-between;align-items:center}
-.mode-buttons{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
-.mode-btn{display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px;border-radius:11px;background:linear-gradient(180deg,#182331,#131c28);border:1px solid var(--line);white-space:normal}
-.mode-btn .ico{width:26px;height:26px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(255,255,255,.04);font-size:15px;flex:0 0 auto}
-.mode-btn b{display:block;font-size:12.5px;color:#d8e2ec}
-.mode-btn small{display:block;font-size:10.5px;color:var(--muted);line-height:1.35}
-.mode-btn:hover{border-color:rgba(217,180,108,.4)}
-.mode-btn.active{background:linear-gradient(180deg,rgba(217,180,108,.19),rgba(217,180,108,.06));border-color:rgba(217,180,108,.65);box-shadow:0 4px 16px rgba(0,0,0,.25), inset 0 0 0 1px rgba(217,180,108,.15)}
-.mode-btn.active .ico{background:rgba(217,180,108,.2)}
-.mode-btn.active b{color:var(--gold2)}
+.panel-title .hint{font-weight:400}
 .mode-panel{display:flex;flex-direction:column;gap:8px}
 .card{background:#141a24;border:1px solid rgba(255,255,255,.10);border-radius:var(--radius);padding:10px 11px;box-shadow:0 0 0 1px rgba(0,0,0,.42),0 6px 18px rgba(0,0,0,.2);flex:0 0 auto}
 .card h3{font-size:12px;margin:0 0 7px;color:var(--gold);font-weight:700;letter-spacing:.25px;display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -190,8 +207,9 @@ body.bright-basemap #mapPanel{box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),i
 #hoverTip .tipSoil b{color:#8fe0b5}
 #hoverTip .tipExplain{margin-top:4px;color:#b9c9d9;font-size:11px;line-height:1.5}
 #hoverTip .uuzTag{display:inline-block;font-size:9.5px;padding:0 5px;border-radius:999px;background:rgba(127,227,255,.14);border:1px solid rgba(127,227,255,.4);color:#bdeeff;margin-right:4px;vertical-align:1px}
-#legend{position:absolute;right:var(--right-dock-offset,340px);top:54px;width:254px;max-width:42%;max-height:calc(100% - 126px);border-radius:10px;padding:8px 10px;font-size:11px;color:#c7d3df;box-shadow:0 8px 24px rgba(0,0,0,.34);pointer-events:auto;z-index:10;display:flex;flex-direction:column;overflow:hidden}
-#legend.lgClimate{width:286px;max-width:48%}
+#legend{position:static;width:auto;max-width:none;max-height:none;border-radius:var(--radius);padding:8px 10px;font-size:11px;color:#c7d3df;box-shadow:0 0 0 1px rgba(0,0,0,.42),0 6px 18px rgba(0,0,0,.2);pointer-events:auto;z-index:10;display:flex;flex-direction:column;overflow:hidden;flex:0 0 auto}
+#legend.lgClimate{width:auto;max-width:none}
+#legend .lgBody{max-height:300px}
 .lgTitle{display:flex;justify-content:space-between;align-items:center;gap:6px;cursor:pointer;color:#ead7b2;font-size:11px;font-weight:700;user-select:none;white-space:nowrap;flex:0 0 auto}
 .lgBody{margin-top:6px;overflow-y:auto;min-height:0;padding-right:2px}
 .lgDesc{color:#8a99ab;font-size:10.5px;line-height:1.45;margin:2px 0 5px}
@@ -205,6 +223,8 @@ body.bright-basemap #mapPanel{box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),i
 .lgTier{display:flex;align-items:center;gap:7px;margin:4px 0;font-size:10.5px;color:#c9d6e3}
 .lgTier canvas{width:66px;height:14px;flex:0 0 auto}
 #layerPill{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:3px;border-radius:999px;padding:4px 8px;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:12;max-width:calc(100% - 120px);overflow:hidden}
+#pillOverlayChecks{display:flex;align-items:center;gap:3px}
+#btnPillOverflow{display:none;align-items:center;justify-content:center;width:26px;height:24px;padding:0;font-size:14px;line-height:1;border-radius:999px}
 #layerPill .pill-label{font-size:10px;color:#7f91a4;margin:0 4px 0 2px}
 #layerPill button{border:0;background:transparent;border-radius:999px;padding:3px 9px;font-size:11px;color:#aebccb}
 #layerPill button.active{background:rgba(217,180,108,.18);color:var(--gold2);box-shadow:inset 0 0 0 1px rgba(217,180,108,.45)}
@@ -214,6 +234,12 @@ body.bright-basemap #mapPanel{box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),i
 #zoomControls{position:absolute;right:12px;bottom:14px;display:flex;flex-direction:column;gap:5px;z-index:12}
 #zoomControls button{width:35px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:13px;color:#dce5ee;pointer-events:auto}
 #zoomControls button.wide{font-size:10.5px}
+#undoBar{position:absolute;left:68px;bottom:14px;display:flex;align-items:center;gap:4px;padding:3px 6px 3px 11px;border-radius:999px;font-size:10.5px;color:#b9c7d6;pointer-events:auto;z-index:12;max-width:calc(100vw - 220px)}
+#undoBar .undo-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#undoBar button{width:24px;height:22px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:999px;font-size:12px;line-height:1;background:rgba(255,255,255,.04);border:1px solid var(--line2);color:#dce5ee;flex:0 0 auto}
+#undoBar button:hover:not(:disabled){border-color:rgba(217,180,108,.55);background:#1b2838}
+#undoBar button:disabled{opacity:.35;cursor:not-allowed}
+body.space-pan #map{cursor:grab!important}
 #progressOverlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:70;border:1px solid rgba(217,180,108,.45);border-radius:14px;padding:14px 18px;box-shadow:0 18px 50px rgba(0,0,0,.55);min-width:390px;max-width:78%;background:#141a24}
 .progress-card{display:flex;align-items:center;gap:14px}
 .spinner{width:30px;height:30px;border-radius:50%;border:3px solid rgba(217,180,108,.2);border-top-color:var(--gold);animation:spin 1s linear infinite;flex:0 0 auto}
@@ -312,12 +338,22 @@ body.bright-basemap #mapPanel{box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),i
 .terray-row button{font-size:11px;padding:4px 9px}
 .terray-row input[type=file]{font-size:10.5px;max-width:250px}
 
+/* shortcuts help modal */
+.modal-shortcuts{width:min(680px,94vw)}
+.shortcut-grid{display:flex;flex-direction:column;gap:8px}
+.shortcut-grid .sect{font-size:11px;color:var(--gold);font-weight:700;letter-spacing:.5px;margin-top:6px}
+.shortcut-grid .sect:first-child{margin-top:0}
+.sc-row{display:grid;grid-template-columns:auto 1fr auto 1fr;align-items:center;gap:6px 10px;font-size:11.5px;color:#cbd7e3;background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+kbd{display:inline-flex;align-items:center;justify-content:center;min-width:24px;padding:1px 6px;border-radius:6px;background:#0e1621;border:1px solid var(--line2);box-shadow:0 1px 0 rgba(255,255,255,.06) inset;font:11px/1.5 Consolas,"Segoe UI",monospace;color:var(--gold2);white-space:nowrap}
+
 /* toast & focus-mode (Tab) */
 #toast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%) translateY(20px);z-index:200;background:#141a24;border:1px solid rgba(217,180,108,.5);color:#f1e2c4;padding:8px 16px;border-radius:999px;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:transform .18s,opacity .18s;max-width:80vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.error{border-color:rgba(207,106,106,.7);color:#f3c9c9}
 .ui-chrome{transition:opacity .18s ease,transform .18s ease}
-body.ui-hidden #top,body.ui-hidden #settingsDrawer,body.ui-hidden #leftBar,body.ui-hidden #rightBar,body.ui-hidden #modePill,body.ui-hidden #plotLabel,body.ui-hidden #legend,body.ui-hidden #layerPill,body.ui-hidden #zoomControls,body.ui-hidden #hoverTip{opacity:0!important}
+body.ui-hidden #top,body.ui-hidden #settingsDrawer,body.ui-hidden #leftBar,body.ui-hidden #rightBar,body.ui-hidden #toolRail,body.ui-hidden #undoBar,body.ui-hidden #modePill,body.ui-hidden #plotLabel,body.ui-hidden #legend,body.ui-hidden #layerPill,body.ui-hidden #zoomControls,body.ui-hidden #hoverTip{opacity:0!important}
+body.ui-hidden #toolRail{transform:translateX(-10px)}
+body.ui-hidden #undoBar{transform:translateY(8px)}
 body.ui-hidden #top{transform:translateY(-10px)}
 body.ui-hidden #leftBar{transform:translateX(-10px)}
 body.ui-hidden #rightBar{transform:translateX(10px)}
@@ -333,7 +369,14 @@ body.ui-hidden .ui-chrome,body.ui-hidden .ui-chrome *{pointer-events:none!import
   .top-cluster{gap:5px;padding:0 6px}
   .top-right button{font-size:11px;padding:4px 7px}
 }
+@media (max-width:1279.98px){
+  #btnPillOverflow{display:inline-flex}
+  #pillOverlayChecks{display:none}
+  #layerPill.overflow-open{overflow:visible}
+  #layerPill.overflow-open #pillOverlayChecks{display:flex;flex-direction:column;align-items:flex-start;gap:6px;position:absolute;right:0;bottom:calc(100% + 10px);background:#141a24;border:1px solid var(--line2);border-radius:10px;padding:8px 11px;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:20;min-width:112px}
+  body.frosted #layerPill.overflow-open #pillOverlayChecks{background:rgba(20,26,36,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+}
 @media (max-width:1100px){
-  #legend{width:220px}
   #layerPill button{padding:3px 7px}
+  #undoBar{max-width:calc(100vw - 190px)}
 }

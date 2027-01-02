@@ -17,7 +17,6 @@
       <div id="modePill" class="glass ui-chrome" data-testid="mode-pill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
       <div id="plotLabel" class="glass ui-chrome"></div>
       <div id="hoverTip" class="glass ui-chrome"></div>
-      <div id="legend" class="glass ui-chrome" data-testid="legend"></div>
       <div id="layerPill" class="glass ui-chrome" data-testid="view-pill">
         <button data-view="sat" data-testid="view-button-sat" class="active" title="仿卫星：WebGL2 实时卫星着色（Hex-Tiling 微材质 + 16 步长投影）；不支持 WebGL2 时静默回退烘焙瓦片">仿卫星</button>
         <button data-view="hypso" data-testid="view-button-hypso" title="分层设色：WebGL2 实时分层设色（16 位高程色带 + 立体阴影）；不支持 WebGL2 时静默回退烘焙瓦片">分层设色</button>
@@ -25,9 +24,12 @@
         <button data-view="climate" data-testid="view-button-climate" title="柯本气候（烘焙瓦片）">柯本气候</button>
         <button data-view="terray" data-testid="view-button-terray" title="Terray 正射（烘焙瓦片）">Terray 正射</button>
         <span class="sep"></span>
-        <label class="inline-check"><input type="checkbox" id="showOceanPill" data-testid="toggle-ocean"><span>洋流</span></label>
-        <label class="inline-check"><input type="checkbox" id="showHumanPill" data-testid="toggle-human"><span>人文</span></label>
-        <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
+        <div id="pillOverlayChecks">
+          <label class="inline-check"><input type="checkbox" id="showOceanPill" data-testid="toggle-ocean"><span>洋流</span></label>
+          <label class="inline-check"><input type="checkbox" id="showHumanPill" data-testid="toggle-human"><span>人文</span></label>
+          <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
+        </div>
+        <button id="btnPillOverflow" data-testid="pill-overflow" title="更多叠加选项" aria-haspopup="true" aria-expanded="false">⋯</button>
       </div>
       <div id="zoomControls" class="ui-chrome" data-testid="zoom-controls">
         <button id="zoomIn" class="glass" title="放大">＋</button>
@@ -78,29 +80,26 @@
         </div>
       </header>
 
-      <aside id="leftBar" class="dock dock-left ui-chrome" data-testid="left-dock">
-        <button id="leftDockTab" class="dock-tab glass" title="展开/收起工具面板">◂ 工具</button>
-        <div class="dock-content">
-          <div class="panel-title">工具模式 <span class="hint">严格三选一互斥</span></div>
-          <div class="mode-buttons">
-            <button data-mode="browse" id="modeBrowse" data-testid="mode-browse" class="mode-btn active">
-              <span class="ico">✋</span><div><b>浏览查看</b><small>左键只平移与查询，零雕刻零改河</small></div>
-            </button>
-            <button data-mode="terrain" id="modeTerrain" data-testid="mode-terrain" class="mode-btn">
-              <span class="ico">⛰</span><div><b>地形雕刻</b><small>仅此模式允许左键刷地形</small></div>
-            </button>
-            <button data-mode="river" id="modeRiver" data-testid="mode-river" class="mode-btn">
-              <span class="ico">〰</span><div><b>河道编辑</b><small>点击空白绝不触发地形雕刻</small></div>
-            </button>
-          </div>
+      <nav id="toolRail" class="glass ui-chrome" data-testid="tool-rail" aria-label="工具竖排栏">
+        <button class="mode-btn rail-btn active" data-mode="pan" id="modeBrowse" data-testid="mode-pan" data-key="1" title="1 · 浏览查看（左键只平移与查询，零雕刻零改河）" aria-pressed="true"><span class="ico">✋</span><span class="rail-key">1</span></button>
+        <button class="mode-btn rail-btn" data-mode="sculpt" id="modeTerrain" data-testid="mode-sculpt" data-key="2" title="2 · 地形雕刻（仅此模式左键刷地形）" aria-pressed="false"><span class="ico">⛰</span><span class="rail-key">2</span></button>
+        <button class="mode-btn rail-btn" data-mode="river" id="modeRiver" data-testid="mode-river" data-key="3" title="3 · 河道编辑（点击空白绝不触发地形雕刻）" aria-pressed="false"><span class="ico">〰</span><span class="rail-key">3</span></button>
+        <button class="mode-btn rail-btn" data-mode="human" id="modeHuman" data-testid="mode-human" data-key="4" title="4 · 人文编辑（测试农田 / 城镇，仅低地河谷）" aria-pressed="false"><span class="ico">🏙</span><span class="rail-key">4</span></button>
+        <button class="mode-btn rail-btn" data-mode="override" id="modeOverride" data-testid="mode-override" data-key="5" title="5 · 气候覆写（人工温降与降水覆写）" aria-pressed="false"><span class="ico">🌡</span><span class="rail-key">5</span></button>
+        <span class="rail-sep"></span>
+        <button id="btnLightCard" class="rail-util" data-testid="btn-light-card" title="光照与起伏卡（L）" aria-pressed="false">💡</button>
+        <button id="btnShortcuts" class="rail-util" data-testid="btn-shortcuts" title="快捷键帮助（?）">?</button>
+      </nav>
 
-          <div id="panelBrowse" class="mode-panel">
-            <div class="card">
-              <h3>显示叠加</h3>
-              <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
-              <div class="hint" id="layerHint">主视图切换统一在底部胶囊条（仿卫星 / 分层设色 / 白模雕山 / 柯本气候 / Terray 正射），洋流 / 人文 / 经纬网叠加也在胶囊条右侧。左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
-            </div>
-            <div class="card webgl-card" id="webglCard">
+      <aside id="leftBar" class="dock dock-left ui-chrome" data-testid="left-dock">
+        <button id="leftDockTab" class="dock-tab edge-tab" data-testid="left-dock-tab" title="展开左浮卡">◂<span>工具</span></button>
+        <div class="dock-content">
+          <div class="dock-toolbar">
+            <button id="toolCardBadge" class="folded-badge hidden" data-testid="tool-card-badge" title="收起光照卡并恢复当前工具卡">▸ 工具</button>
+            <button id="btnCollapseLeft" class="dock-collapse" data-testid="left-dock-collapse" title="收起左浮卡（Esc）">◂ 收起</button>
+          </div>
+          <div id="panelLight" class="hidden" data-testid="panel-light">
+            <div id="webglCard" class="card webgl-card">
               <h3>光照与起伏 <span class="badge b-pro">WebGL2</span></h3>
               <label class="check-row realtime-toggle" title="默认开启：底部胶囊条 [仿卫星] / [分层设色] / [白模雕山] 走 WebGL2 实时渲染；关闭即调回烘焙瓦片，再打开恢复实时"><input type="checkbox" id="webglRealtimeToggle" checked><span>使用 WebGL2 实时光影（默认开）</span></label>
               <div class="hint" id="webglStatus">正在准备 WebGL2 实时光影…</div>
@@ -128,11 +127,17 @@
                 <label>材质平铺密度 <b id="tileDensityVal">1.00×</b></label>
                 <input type="range" id="tileDensity" min="0.5" max="4.0" step="0.05" value="1.0">
               </div>
-              <div class="btn-row">
-                <button id="btnHumanGenerate">按适宜度生成测试农田 / 城镇</button>
-              </div>
-              <div class="hint" id="humanStatus">人文叠加默认关闭：关闭时保持 100% 纯自然地理；开启后在河谷平原融合农田并叠加矢量城镇/土路 LOD。</div>
               <div class="hint" id="webglMeta">RG8 16 位高程 · 实时卫星/分层设色/白模 · 长投影 16 步 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
+            </div>
+          </div>
+          <div id="toolCardWrap" class="tool-card-wrap">
+            <div class="panel-title">工具卡 <span class="hint">1–5 切换 · Esc 回浏览</span></div>
+
+          <div id="panelBrowse" class="mode-panel">
+            <div class="card">
+              <h3>显示叠加</h3>
+              <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
+              <div class="hint" id="layerHint">主视图切换统一在底部胶囊条（仿卫星 / 分层设色 / 白模雕山 / 柯本气候 / Terray 正射），洋流 / 人文 / 经纬网叠加也在胶囊条右侧。左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
             </div>
             <div class="card">
               <h3>当前工程</h3>
@@ -218,37 +223,62 @@
               <div id="riverList" class="river-list"></div>
             </div>
           </div>
+
+          <div id="panelHuman" class="mode-panel hidden" data-testid="panel-human">
+            <div class="card">
+              <h3>人文叠加 <span class="hint">仅低地河谷 · 可选层</span></h3>
+              <label class="check-row"><input type="checkbox" id="showHuman"><span>显示人文层（农田拼布 + 城镇/土路矢量）</span></label>
+              <div class="hint" id="humanStatus">人文叠加默认关闭：关闭时保持 100% 纯自然地理；开启后在河谷平原融合农田并叠加矢量城镇/土路 LOD。</div>
+              <div class="btn-row">
+                <button id="btnHumanGenerate">按适宜度生成测试农田 / 城镇</button>
+              </div>
+              <div class="hint">仅在平坦湿润的河谷冲积平原融合农田；雪山 / 峭壁零误铺；白模雕山风格下不叠加人文。</div>
+            </div>
+          </div>
+
+          <div id="panelOverride" class="mode-panel hidden" data-testid="panel-override">
+            <div class="card">
+              <h3>人工气候覆写 <span class="hint">climate_overrides.json</span></h3>
+              <div class="hint">仅须知侧读写；uuz 重算只更新 climate_output/，覆写会自动叠加且永不丢失。</div>
+              <div class="override-form">
+                <div class="mini-grid">
+                  <div class="field"><label>经度</label><input id="ovLon" type="number" step="0.5" value="10"></div>
+                  <div class="field"><label>纬度</label><input id="ovLat" type="number" step="0.5" value="20"></div>
+                  <div class="field"><label>半径°</label><input id="ovRadius" type="number" step="0.5" value="8"></div>
+                  <div class="field"><label>Δ气温°C</label><input id="ovTemp" type="number" step="0.5" value="4"></div>
+                  <div class="field"><label>降水×</label><input id="ovPscale" type="number" step="0.1" value="1.4"></div>
+                  <div class="field"><label>土壤Δ</label><input id="ovSoil" type="number" step="0.05" value="0.1"></div>
+                </div>
+                <div class="field"><label>强制气候类（可选）</label><select id="ovClass"><option value="">不强制（按温降重算）</option></select></div>
+                <div class="field"><label>设定标签 / 说明</label><input id="ovLabel" type="text" placeholder="例：龙脊暖谷 / 超自然生态区"></div>
+                <button id="btnAddOverride" class="primary w-full">＋ 添加覆写并叠加</button>
+              </div>
+              <div id="overrideList" class="override-list"></div>
+            </div>
+          </div>
+          </div>
         </div>
       </aside>
 
       <aside id="rightBar" class="dock dock-right ui-chrome" data-testid="right-dock">
-        <button id="rightDockTab" class="dock-tab glass" title="展开/收起探查与覆写面板">探查 ▸</button>
+        <button id="rightDockTab" class="dock-tab edge-tab" data-testid="right-dock-tab" title="展开探查与图例卡">◂<span>探查</span></button>
         <div class="dock-content">
+          <div class="dock-toolbar dock-toolbar-right">
+            <button id="btnCollapseRight" class="dock-collapse" data-testid="right-dock-collapse" title="收起右浮卡（Esc）">收起 ▸</button>
+          </div>
           <div class="card probe-card" data-testid="probe-card">
             <h3>当前探查 <span class="hint" id="probeCoords">—</span></h3>
             <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
           </div>
-
-          <div class="card">
-            <h3>人工气候覆写 <span class="hint">climate_overrides.json</span></h3>
-            <div class="hint">仅须知侧读写；uuz 重算只更新 climate_output/，覆写会自动叠加且永不丢失。</div>
-            <div class="override-form">
-              <div class="mini-grid">
-                <div class="field"><label>经度</label><input id="ovLon" type="number" step="0.5" value="10"></div>
-                <div class="field"><label>纬度</label><input id="ovLat" type="number" step="0.5" value="20"></div>
-                <div class="field"><label>半径°</label><input id="ovRadius" type="number" step="0.5" value="8"></div>
-                <div class="field"><label>Δ气温°C</label><input id="ovTemp" type="number" step="0.5" value="4"></div>
-                <div class="field"><label>降水×</label><input id="ovPscale" type="number" step="0.1" value="1.4"></div>
-                <div class="field"><label>土壤Δ</label><input id="ovSoil" type="number" step="0.05" value="0.1"></div>
-              </div>
-              <div class="field"><label>强制气候类（可选）</label><select id="ovClass"><option value="">不强制（按温降重算）</option></select></div>
-              <div class="field"><label>设定标签 / 说明</label><input id="ovLabel" type="text" placeholder="例：龙脊暖谷 / 超自然生态区"></div>
-              <button id="btnAddOverride" class="primary w-full">＋ 添加覆写并叠加</button>
-            </div>
-            <div id="overrideList" class="override-list"></div>
-          </div>
+          <div id="legend" class="glass ui-chrome" data-testid="legend"></div>
         </div>
       </aside>
+
+      <div id="undoBar" class="glass ui-chrome" data-testid="undo-bar">
+        <span id="undoStatusText" class="undo-status" data-testid="undo-status">可撤 0 步 · 暂无历史</span>
+        <button id="btnHistoryUndo" data-testid="history-undo" title="撤销（Ctrl+Z）">↶</button>
+        <button id="btnHistoryRedo" data-testid="history-redo" title="重做（Ctrl+Y）">↷</button>
+      </div>
 
       <aside id="settingsDrawer" class="closed glass ui-chrome" data-testid="settings-drawer" aria-hidden="true">
         <div class="drawer-head">
@@ -437,7 +467,33 @@
   </div>
 </div>
 
+<!-- Shortcuts help modal -->
+<div class="modal-overlay" id="modalShortcuts">
+  <div class="modal modal-shortcuts">
+    <div class="modal-head">
+      <div><h2>⌨ 快捷键帮助</h2><div class="hint">焦点位于输入框 / 文本域 / 下拉框时全局快捷键严格禁用；拖拽 / 落笔中禁用数字键切换工具</div></div>
+      <button class="modal-close" data-close="modalShortcuts">✕</button>
+    </div>
+    <div class="modal-body shortcut-body">
+      <div class="shortcut-grid">
+        <span class="sect">工具切换（互斥 5 选 1）</span>
+        <div class="sc-row"><kbd>1</kbd><span>浏览查看（平移 / 查询）</span><kbd>2</kbd><span>地形雕刻</span></div>
+        <div class="sc-row"><kbd>3</kbd><span>河道编辑</span><kbd>4</kbd><span>人文编辑</span></div>
+        <div class="sc-row"><kbd>5</kbd><span>气候覆写</span><kbd>L</kbd><span>光照与起伏卡</span></div>
+        <span class="sect">视图导航</span>
+        <div class="sc-row"><kbd>↑ ↓ ← →</kbd><span>平移视图（Shift 加速）</span><kbd>+ / -</kbd><span>缩放</span></div>
+        <div class="sc-row"><kbd>F</kbd><span>适应全图</span><kbd>Space</kbd><span>按住临时抓手平移（吞掉当次 click）</span></div>
+        <span class="sect">安全与撤销</span>
+        <div class="sc-row"><kbd>Esc</kbd><span>弹窗 &gt; 画河草稿 &gt; 当前浮卡 &gt; 回浏览模式</span><kbd>Tab</kbd><span>隐藏 / 恢复悬浮 UI</span></div>
+        <div class="sc-row"><kbd>Ctrl+Z</kbd><span>先撤草稿笔划，再撤已提交历史</span><kbd>Ctrl+Y</kbd><span>重做（河道）</span></div>
+        <div class="sc-row"><kbd>Ctrl+S</kbd><span>保存工程</span><kbd>?</kbd><span>打开本帮助面板</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
+<script src="/static/state_machine.js" defer></script>
 <script src="/static/webgl_terrain.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>

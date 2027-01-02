@@ -352,13 +352,63 @@ def run(args):
                 time.sleep(0.2)
             check("图例可折叠以释放画布交互区", js("() => !!document.querySelector('#legend .lgBody.hidden')") is True)
 
-            # ---------------- strict three-way mutually exclusive modes ----------------
-            check("初始处于浏览模式", js("() => window.__studio.getApp().mode") == "browse"
+            # ---------------- P1: five mutually exclusive modes / explicit state machine ----------------
+            check("初始处于浏览模式", js("() => window.__studio.getApp().mode") == "pan"
                   and js("() => Array.from(document.querySelectorAll('.mode-btn.active')).length") == 1)
+            check("P1: 48px 竖排工具栏 + 5 工具按钮",
+                  abs(js("() => document.getElementById('toolRail').getBoundingClientRect().width") - 48) < 1.5
+                  and js("() => document.querySelectorAll('.mode-btn').length") == 5)
+            ui0 = js("() => window.__studio.getUIState()")
+            check("P1: 状态机初始快照（mode/panel/transient 正交）",
+                  ui0.get("mode") == "pan" and ui0.get("transient") is None
+                  and ui0["panel"]["left"]["card"] == "tool" and ui0["panel"]["left"]["open"] is True
+                  and ui0["panel"]["right"]["open"] is True, ui0)
+            # light card folds the tool card and leaves a restore badge
+            page.click("#btnLightCard")
+            time.sleep(0.15)
+            ui_light = js("() => ({st: window.__studio.getUIState(), lightVisible: !document.getElementById('panelLight').classList.contains('hidden'), toolHidden: document.getElementById('toolCardWrap').classList.contains('hidden')})")
+            check("P1: 光照卡与工具卡互斥（自动收起工具卡留角标）",
+                  ui_light["st"]["panel"]["left"]["card"] == "light" and ui_light["lightVisible"] and ui_light["toolHidden"]
+                  and js("() => !document.getElementById('toolCardBadge').classList.contains('hidden')"), ui_light)
+            page.click("#toolCardBadge")
+            time.sleep(0.12)
+            check("P1: 折叠角标一键恢复工具卡",
+                  js("() => window.__studio.getUIState().panel.left.card") == "tool"
+                  and js("() => !document.getElementById('toolCardWrap').classList.contains('hidden')"))
+            # keyboard: ? opens shortcuts modal; Esc priority closes modal first
+            page.keyboard.press("?")
+            time.sleep(0.15)
+            check("P1: ? 打开快捷键帮助弹窗",
+                  js("() => document.getElementById('modalShortcuts').classList.contains('open')")
+                  and js("() => window.__studio.getUIState().transient") == "modal")
+            page.keyboard.press("Escape")
+            time.sleep(0.12)
+            check("P1: Esc 优先级 弹窗 > 浮卡 > 模式",
+                  js("() => !document.getElementById('modalShortcuts').classList.contains('open')")
+                  and js("() => window.__studio.getUIState().transient") is None)
+            # arrow pan / +/- zoom / F fit
+            page.click("#modeBrowse")
+            time.sleep(0.1)
+            v_pan0 = js("() => window.__studio.getView()")
+            page.keyboard.press("ArrowRight")
+            time.sleep(0.08)
+            v_pan1 = js("() => window.__studio.getView()")
+            check("P1: 方向键平移视图", abs(v_pan1["offX"] - v_pan0["offX"]) > 5,
+                  {"dx": v_pan1["offX"] - v_pan0["offX"]})
+            sc0 = js("() => window.__studio.getView().scale")
+            page.keyboard.press("+")
+            time.sleep(0.08)
+            sc1 = js("() => window.__studio.getView().scale")
+            check("P1: +/- 缩放视图", sc1 > sc0 * 1.01, {"before": sc0, "after": sc1})
+            page.keyboard.press("f")
+            time.sleep(0.12)
+            check("P1: F 适应全图", js("() => window.__studio.getView().fitted") is True)
             for mode, panel, click_sel in [
-                ("browse", "panelBrowse", "#modeBrowse"),
-                ("terrain", "panelTerrain", "#modeTerrain"),
+                ("pan", "panelBrowse", "#modeBrowse"),
+                ("sculpt", "panelTerrain", "#modeTerrain"),
                 ("river", "panelRiver", "#modeRiver"),
+                ("human", "panelHuman", "#modeHuman"),
+                ("override", "panelOverride", "#modeOverride"),
             ]:
                 page.click(click_sel)
                 time.sleep(0.15)
@@ -667,6 +717,12 @@ def run(args):
 
             # ---------------- manual climate override ----------------
             show_ui()
+            page.click("#modeOverride")
+            time.sleep(0.15)
+            check("P1: 覆写表单位于互斥覆写模式面板",
+                  js("() => window.__studio.getApp().mode") == "override"
+                  and js("() => !document.getElementById('panelOverride').classList.contains('hidden')")
+                  and js("() => document.getElementById('panelBrowse').classList.contains('hidden')"))
             page.fill("#ovLon", "%.2f" % land_lon)
             page.fill("#ovLat", "%.2f" % land_lat)
             page.fill("#ovRadius", "10")

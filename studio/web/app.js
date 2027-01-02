@@ -12,7 +12,14 @@
     state: null,
     projects: [],
     projectName: null,
-    mode: 'browse',
+    mode: 'pan',
+    sm: null,
+    prefsHydrating: false,
+    prefsReady: false,
+    recomputeBusy: false,
+    spacePan: false,
+    suppressMapClick: false,
+    history: { stack: [], redo: [], busy: false },
     layer: 'terrain',
     viewKey: 'sat',
     realtimeOn: true,
@@ -77,10 +84,14 @@
       riverMoveNodeCalls: 0,
       explainCalls: 0,
       lastBlankRiverClickAt: 0,
-      lastMode: 'browse',
+      lastMode: 'pan',
       overlayRenders: 0,
       webglDraws: 0,
-      interactDraws: 0
+      interactDraws: 0,
+      spacePanClicksSwallowed: 0,
+      autoCommitDrafts: 0,
+      draftUndoSteps: 0,
+      blockedByRecompute: 0
     }
   };
 
@@ -161,55 +172,150 @@
     var b = $('btnProjectMenu');
     if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
+  var MODE_LABELS = { pan: '✋ 浏览查看', sculpt: '⛰ 地形雕刻', river: '〰 河道编辑', human: '🏙 人文编辑', override: '🌡 气候覆写' };
+  var MODE_DOT = { pan: '#d9b46c', sculpt: '#e0a35a', river: '#7fe3ff', human: '#62b78d', override: '#d9a05a' };
+  var MODE_PANEL = { pan: 'panelBrowse', sculpt: 'panelTerrain', river: 'panelRiver', human: 'panelHuman', override: 'panelOverride' };
+  var MODE_BY_KEY = { '1': 'pan', '2': 'sculpt', '3': 'river', '4': 'human', '5': 'override' };
+  var LEGACY_MODE = { browse: 'pan', terrain: 'sculpt' };
+  function normalizeMode(mode) {
+    var m = LEGACY_MODE[mode] || mode;
+    return MODE_PANEL[m] ? m : null;
+  }
   function isNarrowViewport() { return window.innerWidth < 1440; }
+  function dockWidthPx() { return Math.min(320, Math.max(240, Math.round(window.innerWidth * 0.22))); }
   function updateDockOffsets() {
-    var lw = Math.min(288, Math.max(240, Math.round(window.innerWidth * 0.21)));
-    var rw = Math.min(320, Math.max(260, Math.round(window.innerWidth * 0.23)));
-    var leftOff = App.leftDockCollapsed ? 88 : (lw + 20);
-    var rightOff = App.rightDockCollapsed ? 96 : (rw + 20);
+    var st = App.sm ? App.sm.getState() : null;
+    var leftOpen = st ? st.panel.left.open : !App.leftDockCollapsed;
+    var rightOpen = st ? st.panel.right.open : !App.rightDockCollapsed;
+    var lw = dockWidthPx();
+    var leftOff = leftOpen ? (68 + lw + 10) : 68;
+    var rightOff = rightOpen ? (lw + 20) : 56;
     document.documentElement.style.setProperty('--left-dock-offset', leftOff + 'px');
     document.documentElement.style.setProperty('--right-dock-offset', rightOff + 'px');
   }
-  function setDockCollapsed(side, collapsed) {
-    var el = $(side === 'left' ? 'leftBar' : 'rightBar');
-    if (!el) return;
-    var c = !!collapsed;
-    el.classList.toggle('collapsed', c);
-    if (side === 'left') App.leftDockCollapsed = c; else App.rightDockCollapsed = c;
-    var tab = $(side === 'left' ? 'leftDockTab' : 'rightDockTab');
-    if (tab) {
-      if (side === 'left') tab.textContent = c ? '▸ 工具' : '◂ 工具';
-      else tab.textContent = c ? '◂ 探查' : '探查 ▸';
-      tab.title = c
-        ? '展开' + (side === 'left' ? '工具面板' : '探查与覆写面板')
-        : '收起' + (side === 'left' ? '工具面板' : '探查与覆写面板');
+  function syncUiFromStateMachine(st, meta) {
+    if (!st) return;
+    App.mode = st.mode;
+    App.leftDockCollapsed = !st.panel.left.open;
+    App.rightDockCollapsed = !st.panel.right.open;
+    var leftBar = $('leftBar'), rightBar = $('rightBar');
+    if (leftBar) {
+      leftBar.classList.toggle('collapsed', !st.panel.left.open);
+      leftBar.classList.toggle('light-mode', st.panel.left.open && st.panel.left.card === 'light');
     }
+    if (rightBar) rightBar.classList.toggle('collapsed', !st.panel.right.open);
+    var lightOpen = st.panel.left.open && st.panel.left.card === 'light';
+    var lightWrap = $('panelLight');
+    if (lightWrap) lightWrap.classList.toggle('hidden', !lightOpen);
+    var toolWrap = $('toolCardWrap');
+    if (toolWrap) toolWrap.classList.toggle('hidden', !(st.panel.left.open && st.panel.left.card === 'tool'));
+    var badge = $('toolCardBadge');
+    if (badge) badge.classList.toggle('hidden', !lightOpen);
+    var ltab = $('leftDockTab');
+    if (ltab) ltab.title = st.panel.left.open ? '收起左浮卡' : ('展开左浮卡（' + (st.panel.left.card === 'light' ? '光照卡' : '工具卡') + '）');
+    var rtab = $('rightDockTab');
+    if (rtab) rtab.title = st.panel.right.open ? '收起右浮卡' : '展开探查与图例卡';
+    var lightBtn = $('btnLightCard');
+    if (lightBtn) {
+      var onLight = st.panel.left.open && st.panel.left.card === 'light';
+      lightBtn.classList.toggle('active', onLight);
+      lightBtn.setAttribute('aria-pressed', onLight ? 'true' : 'false');
+    }
+    document.body.classList.toggle('narrow-panels', !!st.narrow);
+    updateModeUI();
     updateDockOffsets();
+  }
+  function setDockCollapsed(side, collapsed) {
+    if (!App.sm) return;
+    App.sm.setPanel(side, !collapsed);
   }
   function applyResponsiveDocks() {
     var narrow = isNarrowViewport();
-    if (App.dockNarrow !== narrow) {
-      App.dockNarrow = narrow;
-      if (narrow) {
-        setDockCollapsed('left', true);
-        setDockCollapsed('right', true);
-      } else {
-        setDockCollapsed('left', false);
-        setDockCollapsed('right', App.settingsOpen ? true : false);
-      }
-    }
+    if (App.sm) App.sm.setNarrow(narrow);
     updateDockOffsets();
   }
   function toggleDock(side) {
-    var collapsed = side === 'left' ? App.leftDockCollapsed : App.rightDockCollapsed;
-    if (collapsed) {
-      if (isNarrowViewport()) {
-        setDockCollapsed(side === 'left' ? 'right' : 'left', true);
-        if (App.settingsOpen) closeSettings();
-      }
-      setDockCollapsed(side, false);
+    if (!App.sm) return;
+    var st = App.sm.getState();
+    var opening = side === 'left' ? !st.panel.left.open : !st.panel.right.open;
+    if (opening && App.settingsOpen) closeSettings();
+    if (side === 'left') App.sm.toggleLeftCard(); else App.sm.toggleRightCard();
+  }
+  function toggleLightCard() {
+    if (!App.sm) return;
+    if (App.settingsOpen) closeSettings();
+    App.sm.toggleLightCard();
+  }
+  function initStateMachine() {
+    var sm = null;
+    if (window.StudioStateMachine && typeof window.StudioStateMachine.create === 'function') {
+      sm = window.StudioStateMachine.create({});
+    }
+    App.sm = sm;
+    if (sm) {
+      sm.subscribe(function (st, meta) { syncUiFromStateMachine(st, meta); });
+      syncUiFromStateMachine(sm.getState(), { reason: 'init' });
     } else {
-      setDockCollapsed(side, true);
+      App.mode = 'pan';
+    }
+  }
+  function collectViewPrefs() {
+    return {
+      viewKey: App.viewKey,
+      layer: App.layer,
+      realtimeOn: !!App.realtimeOn,
+      showOcean: !!App.showOcean,
+      showHuman: !!App.showHuman,
+      showGraticule: !!App.showGraticule,
+      showRivers: !!App.showRivers,
+      styleMode: Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0))))
+    };
+  }
+  function saveViewPrefsDebounced() {
+    if (!App.sm || App.prefsHydrating || !App.prefsReady) return;
+    clearTimeout(App._prefsTimer);
+    App._prefsTimer = setTimeout(function () {
+      if (App.sm) App.sm.setViewPrefs(collectViewPrefs());
+    }, 100);
+  }
+  function applyViewPrefsFromSM() {
+    if (!App.sm) return;
+    var vp = App.sm.getViewPrefs();
+    if (!vp) return;
+    App.prefsHydrating = true;
+    try {
+      if (typeof vp.showRivers === 'boolean') {
+        App.showRivers = vp.showRivers;
+        if ($('showRivers')) $('showRivers').checked = App.showRivers;
+      }
+      if (typeof vp.showGraticule === 'boolean') {
+        App.showGraticule = vp.showGraticule;
+        if ($('showGraticulePill')) $('showGraticulePill').checked = App.showGraticule;
+      }
+      if (typeof vp.showOcean === 'boolean') {
+        if (vp.showOcean && App.state && App.state.has_climate) {
+          App.showOcean = true;
+          if ($('showOceanPill')) $('showOceanPill').checked = true;
+          fetchStreamlines();
+        } else {
+          App.showOcean = false;
+          if ($('showOceanPill')) $('showOceanPill').checked = false;
+        }
+      }
+      if (vp.showHuman === true) {
+        try { setHumanOverlay(true); } catch (e) { /* ignore */ }
+      }
+      if (typeof vp.styleMode === 'number' && webglSupported()) {
+        App.webglParams.styleMode = vp.styleMode;
+      }
+      var vk = vp.viewKey;
+      if (vk) {
+        if (vk === 'climate' && !(App.state && App.state.has_climate)) vk = null;
+        if (vk === 'terray' && !(App.state && App.state.has_terray_ortho)) vk = null;
+        if (vk && vk !== currentViewKey()) selectView(vk);
+      }
+    } finally {
+      App.prefsHydrating = false;
     }
   }
   function updateFrostedUI() {
@@ -276,12 +382,10 @@
     var d = $('settingsDrawer');
     if (!d) return;
     closeProjectMenu();
-    if (isNarrowViewport()) {
-      setDockCollapsed('left', true);
-      setDockCollapsed('right', true);
-    } else {
-      App.rightDockBeforeSettings = App.rightDockCollapsed;
-      setDockCollapsed('right', true);
+    App.rightDockBeforeSettings = App.sm ? App.sm.getState().panel.right.open : !App.rightDockCollapsed;
+    if (App.sm) {
+      if (isNarrowViewport()) App.sm.collapseAllCards();
+      else App.sm.setPanel('right', false);
     }
     d.classList.remove('closed');
     d.setAttribute('aria-hidden', 'false');
@@ -299,7 +403,7 @@
     document.body.classList.remove('settings-open');
     App.settingsOpen = false;
     if ($('btnSettings')) $('btnSettings').setAttribute('aria-expanded', 'false');
-    if (!isNarrowViewport() && App.rightDockBeforeSettings === false) setDockCollapsed('right', false);
+    if (!isNarrowViewport() && App.rightDockBeforeSettings === true && App.sm) App.sm.setPanel('right', true);
     updateDockOffsets();
   }
   function toggleSettings() {
@@ -822,7 +926,7 @@
     ctx.restore();
   }
   function drawBrushCursor(ctx) {
-    if (App.mode !== 'terrain' || !App.pointer.inside || App.drag) return;
+    if (App.mode !== 'sculpt' || !App.pointer.inside || App.drag) return;
     var st = App.state;
     if (!st) return;
     var p = App.pointer;
@@ -1291,22 +1395,30 @@
   function updateModeUI() {
     var btns = document.querySelectorAll('.mode-btn');
     for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('active', btns[i].getAttribute('data-mode') === App.mode);
+      var on = btns[i].getAttribute('data-mode') === App.mode;
+      btns[i].classList.toggle('active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    $('panelBrowse').classList.toggle('hidden', App.mode !== 'browse');
-    $('panelTerrain').classList.toggle('hidden', App.mode !== 'terrain');
-    $('panelRiver').classList.toggle('hidden', App.mode !== 'river');
-    var pillText = { browse: '✋ 浏览查看', terrain: '⛰ 地形雕刻', river: '〰 河道编辑' };
-    $('modePillText').textContent = pillText[App.mode] || App.mode;
-    $('modePillDot').style.background = App.mode === 'browse' ? '#d9b46c' : (App.mode === 'terrain' ? '#e0a35a' : '#7fe3ff');
+    var modeIds = ['panelBrowse', 'panelTerrain', 'panelRiver', 'panelHuman', 'panelOverride'];
+    var activePanel = MODE_PANEL[App.mode] || 'panelBrowse';
+    for (var j = 0; j < modeIds.length; j++) {
+      var pel = $(modeIds[j]);
+      if (pel) pel.classList.toggle('hidden', modeIds[j] !== activePanel);
+    }
+    if ($('modePillText')) $('modePillText').textContent = MODE_LABELS[App.mode] || App.mode;
+    if ($('modePillDot')) $('modePillDot').style.background = MODE_DOT[App.mode] || '#d9b46c';
+    var hint = $('toolCardModeHint');
+    if (hint) hint.textContent = (MODE_LABELS[App.mode] || App.mode) + ' · 1–5 切换';
     updateCursor();
+    updateUndoUI();
     App.debug.lastMode = App.mode;
     requestRender();
   }
   function updateCursor() {
     var c = $('map');
     var cls = 'cursor-grab';
-    if (App.mode === 'terrain') cls = 'cursor-brush';
+    if (App.spacePan || (App.sm && App.sm.getTransient() === 'space_pan')) cls = 'cursor-grab';
+    else if (App.mode === 'sculpt') cls = 'cursor-brush';
     else if (App.mode === 'river') {
       if (App.riverAction === 'eraser') cls = 'cursor-eraser';
       else if (App.riverAction === 'nodes') cls = 'cursor-node';
@@ -1412,6 +1524,7 @@
     syncWebglControls();
     updateWebglStatus();
     if (App.showHuman) loadHumanVectors();
+    saveViewPrefsDebounced();
     requestRender();
   }
   async function generateHuman(seed) {
@@ -1525,6 +1638,7 @@
     updateWebglStatus();
     updateWebglLoop();
     updateSavePill();
+    updateUndoUI();
     if (opts.fit) fitView(); else requestRender();
   }
 
@@ -1554,6 +1668,9 @@
     var firstLoad = !App.booted;
     App.booted = true;
     App.selectedRiverId = null;
+    App.history.stack.length = 0;
+    App.history.redo.length = 0;
+    App.history.busy = false;
     App.streamlines = { type: 'FeatureCollection', features: [] };
     App.humanVectors = { towns: [], roads: [] };
     App.humanStats = null;
@@ -1587,6 +1704,11 @@
     syncWebglControls();
     renderHumanStatus();
     if (st.has_climate) fetchStreamlines();
+    if (firstLoad) {
+      applyViewPrefsFromSM();
+      App.prefsReady = true;
+    }
+    updateUndoUI();
     // default override form coords if none
   }
   async function refreshState(preserveLayer) {
@@ -1689,13 +1811,56 @@
   }
 
   /* ---------------- mode / layer handlers ---------------- */
-  function setMode(mode) {
-    if (mode !== 'browse' && mode !== 'terrain' && mode !== 'river') return;
+  function applyModeSwitch(mode, opts) {
+    opts = opts || {};
     App.mode = mode;
     App.drag = null;
     stopInteractionLoop();
     hideHover();
+    if (App.sm) {
+      App.sm.setMode(mode);
+      var st = App.sm.getState();
+      if (opts.reveal !== false) {
+        if (!st.panel.left.open || st.panel.left.card !== 'tool') App.sm.setLeftCard('tool');
+      }
+    }
+    if (App.settingsOpen && isNarrowViewport()) closeSettings();
     updateModeUI();
+    saveViewPrefsDebounced();
+  }
+  async function setMode(mode, opts) {
+    opts = opts || {};
+    var m = normalizeMode(mode);
+    if (!m) return false;
+    if (App.drag) {
+      var tr = App.sm ? App.sm.getTransient() : null;
+      if (tr === 'river_draft' && (App.drag.type === 'draw' || App.drag.type === 'erase' || App.drag.type === 'node')) {
+        // never silently drop a river draft: auto-commit first, then switch tool
+        try {
+          await finishRiverDrag();
+          App.debug.autoCommitDrafts++;
+          showToast('已自动提交当前画河草稿，可按 Ctrl+Z 撤销');
+        } catch (e) { /* finishRiverDrag reports its own errors */ }
+      } else {
+        cancelActiveDragSilently();
+      }
+    }
+    if (App.spacePan) endSpacePan(true);
+    applyModeSwitch(m, opts);
+    return true;
+  }
+  function cancelActiveDragSilently() {
+    var d = App.drag;
+    App.drag = null;
+    stopInteractionLoop();
+    if (App.sm) {
+      var tr = App.sm.getTransient();
+      if (tr === 'dragging' || tr === 'river_draft') App.sm.clearTransient(tr);
+    }
+    updateCursor();
+    updateUndoUI();
+    requestRender();
+    return d;
   }
   function ensureWebglController() {
     if (App.glCtrl) return true;
@@ -1778,6 +1943,7 @@
     syncWebglControls();
     syncLayerButtons();
     updateWebglStatus();
+    saveViewPrefsDebounced();
     requestRender();
     return Object.assign({}, p);
   }
@@ -1927,6 +2093,7 @@
     syncWebglControls();
     updateWebglStatus();
     updateWebglLoop();
+    saveViewPrefsDebounced();
     requestRender();
     return true;
   }
@@ -1961,6 +2128,7 @@
     var isStyleView = (vk === 'sat' || vk === 'hypso' || vk === 'clay');
     if (!isStyleView) {
       syncLayerButtons();
+      saveViewPrefsDebounced();
       return;
     }
     if (App.realtimeOn) {
@@ -1973,6 +2141,7 @@
       syncLayerButtons();
     }
     updateWebglStatus();
+    saveViewPrefsDebounced();
   }
   function setRiverAction(act) {
     if (['free', 'redraw', 'eraser', 'nodes'].indexOf(act) < 0) return;
@@ -2005,7 +2174,7 @@
 
   /* ---------------- terrain editing (only in terrain mode) ---------------- */
   function brushJobFromScreen(x, y) {
-    if (App.mode !== 'terrain' || !App.state) return null;
+    if (App.mode !== 'sculpt' || !App.state) return null;
     if (!insideWorld(x, y)) return null;
     var ll = screenToLonLat(x, y);
     return {
@@ -2019,13 +2188,19 @@
     };
   }
   function terrainDab(x, y) {
-    if (App.mode !== 'terrain') return;
+    if (App.mode !== 'sculpt') return;
+    if (blockWriteDuringRecompute('地形雕刻')) return;
     var job = brushJobFromScreen(x, y);
     if (!job) return;
     App.terrainPending = job;
     if (!App.terrainBusy) flushTerrain();
   }
   async function flushTerrain() {
+    if (App.recomputeBusy) {
+      App.terrainPending = null;
+      blockWriteDuringRecompute('地形雕刻');
+      return;
+    }
     if (App.terrainBusy) return;
     var job = App.terrainPending;
     App.terrainPending = null;
@@ -2033,6 +2208,10 @@
     App.terrainBusy = true;
     App.debug.terrainApplyCalls++;
     try {
+      if (App.recomputeBusy) {
+        blockWriteDuringRecompute('地形雕刻');
+        return;
+      }
       var res = await post('/api/terrain/apply', job);
       if (res.changed && App.state) {
         App.state.terrain_sculpt_count = res.terrain_sculpt_count;
@@ -2041,6 +2220,7 @@
         if (App.state.has_climate) App.state.climate_stale = true;
         renderTerrainStatsOnly();
         markDirty();
+        pushHistory({ kind: 'terrain', label: '地形' });
         requestRender();
       }
     } catch (e) {
@@ -2051,30 +2231,219 @@
     }
   }
   async function undoTerrain() {
-    if (!App.state) return;
-    try {
-      var res = await post('/api/terrain/undo', { project: App.state.name });
-      if (res.undone) {
-        await refreshState(true);
-        markDirty();
-        showToast('已撤销上一笔地形雕刻');
-      } else {
-        showToast('没有可撤销的地形笔迹');
-      }
-    } catch (e) { showToast('撤销失败：' + e.message, true); }
+    return historyUndo();
   }
   async function doOrogeny() {
     if (!App.state) return;
+    if (blockWriteDuringRecompute('地形雕刻')) return;
     try {
       var res = await post('/api/terrain/orogeny', { project: App.state.name, strength: 1.0 });
       if (res.changed) {
         await refreshState(true);
         markDirty();
+        pushHistory({ kind: 'terrain', label: '地形' });
         showToast('河流反推分水岭造山带完成：最大抬升 ' + fmt(res.max_add_m, 0) + ' m');
       } else {
         showToast('造山带未生成：' + (res.reason || '无河流'), true);
       }
     } catch (e) { showToast('造山带失败：' + e.message, true); }
+  }
+
+  /* ---------------- history (draft-first Ctrl+Z / Ctrl+Y) ---------------- */
+  function cloneRiversState() {
+    var base = (App.rivers && App.rivers.features) ? App.rivers : { type: 'FeatureCollection', features: [] };
+    return JSON.parse(JSON.stringify(base));
+  }
+  function pushHistory(entry) {
+    var h = App.history;
+    h.stack.push(entry);
+    while (h.stack.length > 40) h.stack.shift();
+    h.redo.length = 0;
+    updateUndoUI();
+  }
+  function recordRiverHistory(before, selectedBefore) {
+    var after = cloneRiversState();
+    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    pushHistory({
+      kind: 'river', label: '河道',
+      before: before, after: after,
+      selectedBefore: selectedBefore || null,
+      selectedAfter: App.selectedRiverId || null
+    });
+    return true;
+  }
+  function draftStrokeCount() {
+    var d = App.drag;
+    if (!d) return 0;
+    if ((d.type === 'draw' || d.type === 'erase') && d.points && d.points.length) return 1;
+    if (d.type === 'node') return 1;
+    return 0;
+  }
+  function updateUndoUI() {
+    var el = $('undoStatusText');
+    var undoBtn = $('btnHistoryUndo');
+    var redoBtn = $('btnHistoryRedo');
+    var h = App.history || { stack: [], redo: [] };
+    var draft = draftStrokeCount();
+    var total = h.stack.length + draft;
+    var target = '';
+    if (draft) target = '撤销·草稿笔划';
+    else if (h.stack.length) {
+      var top = h.stack[h.stack.length - 1];
+      target = top.kind === 'river' ? '撤销·河道' : '撤销·地形';
+    } else target = '暂无历史';
+    var text = '可撤 ' + total + ' 步 · ' + target;
+    if (el) el.textContent = text;
+    if (undoBtn) {
+      undoBtn.disabled = total === 0;
+      undoBtn.title = '撤销（Ctrl+Z）' + (total ? ' · ' + target : '');
+    }
+    if (redoBtn) {
+      var redoTop = h.redo.length ? h.redo[h.redo.length - 1] : null;
+      redoBtn.disabled = h.redo.length === 0;
+      redoBtn.title = '重做（Ctrl+Y）' + (redoTop ? ' · 重做·' + (redoTop.kind === 'river' ? '河道' : '地形') : '');
+    }
+    var panelUndo = $('btnUndo');
+    if (panelUndo) panelUndo.title = 'Ctrl+Z · ' + text;
+  }
+  function restoreRiverCoords(riverId, startCoords) {
+    var feat = findRiver(riverId);
+    if (!feat || !startCoords) return;
+    var coords = [];
+    for (var i = 0; i < startCoords.length; i++) coords.push([startCoords[i][0], startCoords[i][1]]);
+    feat.geometry.coordinates = coords;
+  }
+  function undoDraftStep() {
+    var d = App.drag;
+    if (!d) return false;
+    if (d.type === 'draw' || d.type === 'erase') {
+      var pts = d.points || [];
+      if (!pts.length) return false;
+      pts.pop();
+      App.debug.draftUndoSteps = (App.debug.draftUndoSteps || 0) + 1;
+      if (!pts.length) {
+        App.drag = null;
+        stopInteractionLoop();
+        if (App.sm && App.sm.getTransient() === 'river_draft') App.sm.clearTransient('river_draft');
+        updateCursor();
+        showToast('已撤销草稿内笔划并取消当前草稿');
+      } else {
+        showToast('已撤销草稿内 1 个笔划点（剩余 ' + pts.length + '）');
+      }
+      updateUndoUI();
+      requestRender();
+      return true;
+    }
+    if (d.type === 'node') {
+      restoreRiverCoords(d.riverId, d.startCoords);
+      App.drag = null;
+      stopInteractionLoop();
+      if (App.sm && App.sm.getTransient() === 'river_draft') App.sm.clearTransient('river_draft');
+      App.debug.draftUndoSteps = (App.debug.draftUndoSteps || 0) + 1;
+      updateCursor();
+      updateUndoUI();
+      requestRender();
+      showToast('已撤销节点拖拽草稿（恢复到拖拽前）');
+      return true;
+    }
+    return false;
+  }
+  function cancelRiverDraft() {
+    var d = App.drag;
+    if (!d) {
+      if (App.sm && App.sm.getTransient() === 'river_draft') App.sm.clearTransient('river_draft');
+      return false;
+    }
+    if (d.type === 'draw' || d.type === 'erase' || d.type === 'node') {
+      if (d.type === 'node') restoreRiverCoords(d.riverId, d.startCoords);
+      App.drag = null;
+      stopInteractionLoop();
+      if (App.sm && App.sm.getTransient() === 'river_draft') App.sm.clearTransient('river_draft');
+      updateCursor();
+      updateUndoUI();
+      requestRender();
+      showToast('已取消当前画河草稿（未写入）');
+      return true;
+    }
+    return false;
+  }
+  function removeHistoryEntry(stack, entry) {
+    if (stack[stack.length - 1] === entry) { stack.pop(); return; }
+    var idx = stack.lastIndexOf(entry);
+    if (idx >= 0) stack.splice(idx, 1);
+  }
+  async function replayRiverSnapshot(snapshot, selectedId) {
+    var res = await post('/api/rivers/save', { project: App.state.name, rivers: snapshot });
+    if (res && res.state) applyState(res.state, { fit: false });
+    else await reloadRivers();
+    App.selectedRiverId = (selectedId && findRiver(selectedId)) ? selectedId : null;
+    markDirty();
+    renderRiverList();
+    requestRender();
+  }
+  async function historyUndo() {
+    if (!App.state) return false;
+    if (undoDraftStep()) return true;
+    if (App.history.busy) return false;
+    var stack = App.history.stack;
+    if (!stack.length) { showToast('没有可撤销的已提交历史'); return false; }
+    var entry = stack[stack.length - 1];
+    App.history.busy = true;
+    try {
+      if (entry.kind === 'terrain') {
+        var res = await post('/api/terrain/undo', { project: App.state.name });
+        if (!res.undone) { showToast('服务端无更早的地形笔迹（可能已被撤销）', true); return false; }
+        removeHistoryEntry(stack, entry);
+        App.history.redo.push(entry);
+        await refreshState(true);
+        markDirty();
+        showToast('已撤销 1 步 · 地形');
+        return true;
+      }
+      if (entry.kind === 'river') {
+        await replayRiverSnapshot(entry.before, entry.selectedBefore);
+        removeHistoryEntry(stack, entry);
+        App.history.redo.push(entry);
+        showToast('已撤销 1 步 · 河道');
+        return true;
+      }
+      return false;
+    } catch (e) {
+      showToast('撤销失败：' + e.message, true);
+      return false;
+    } finally {
+      App.history.busy = false;
+      updateUndoUI();
+    }
+  }
+  async function historyRedo() {
+    if (!App.state) return false;
+    if (App.history.busy) return false;
+    var redo = App.history.redo;
+    if (!redo.length) { showToast('没有可重做的历史'); return false; }
+    var entry = redo[redo.length - 1];
+    if (entry.kind === 'terrain') {
+      showToast('地形重做暂不支持（服务端仅保留单向地形撤销栈）', true);
+      return false;
+    }
+    App.history.busy = true;
+    try {
+      if (entry.kind === 'river') {
+        await replayRiverSnapshot(entry.after, entry.selectedAfter);
+        removeHistoryEntry(redo, entry);
+        App.history.stack.push(entry);
+        while (App.history.stack.length > 40) App.history.stack.shift();
+        showToast('已重做 1 步 · 河道');
+        return true;
+      }
+      return false;
+    } catch (e) {
+      showToast('重做失败：' + e.message, true);
+      return false;
+    } finally {
+      App.history.busy = false;
+      updateUndoUI();
+    }
   }
 
   /* ---------------- river interactions ---------------- */
@@ -2182,15 +2551,20 @@
     var d = App.drag;
     App.drag = null;
     stopInteractionLoop();
+    if (App.sm && App.sm.getTransient() === 'river_draft') App.sm.clearTransient('river_draft');
     updateCursor();
-    if (!d) return;
+    updateUndoUI();
+    if (!d) return { committed: false };
+    var committed = false;
     if (d.type === 'draw') {
       var pts = d.points || [];
-      if (pts.length < 2) { requestRender(); return; }
+      if (pts.length < 2) { requestRender(); return { committed: false }; }
+      var beforeDraw = d.beforeRivers || cloneRiversState();
+      var selBeforeDraw = d.selectedBefore !== undefined ? d.selectedBefore : App.selectedRiverId;
       try {
         if (d.redrawOf) {
           App.debug.riverRedrawCalls++;
-          var res2 = await post('/api/rivers/redraw', {
+          await post('/api/rivers/redraw', {
             project: App.state.name, river_id: d.redrawOf, points: pts,
             width_scale: App.widthScale
           });
@@ -2198,6 +2572,8 @@
           await reloadRivers();
           markDirty();
           requestRender();
+          recordRiverHistory(beforeDraw, selBeforeDraw);
+          committed = true;
           showToast('已重画并替换几何（保留 ID / 名称 / 级别，宽度倍率 ' + App.widthScale.toFixed(2) + '×）');
         } else {
           App.debug.riverAddCalls++;
@@ -2209,12 +2585,16 @@
           await reloadRivers();
           markDirty();
           requestRender();
+          recordRiverHistory(beforeDraw, selBeforeDraw);
+          committed = true;
           showToast('已新增 ' + TIER_NAMES[App.tier] + '（' + res.feature.geometry.coordinates.length + ' 节点，已抽稀+平滑）');
         }
       } catch (e) { showToast('河道保存失败：' + e.message, true); requestRender(); }
     } else if (d.type === 'erase') {
       var epts = d.points || [];
-      if (!epts.length) { requestRender(); return; }
+      if (!epts.length) { requestRender(); return { committed: false }; }
+      var beforeErase = d.beforeRivers || cloneRiversState();
+      var selBeforeErase = d.selectedBefore !== undefined ? d.selectedBefore : App.selectedRiverId;
       var radiusDeg = App.eraserRadius / App.view.scale * 360;
       try {
         App.debug.riverEraseCalls++;
@@ -2225,9 +2605,12 @@
         await reloadRivers();
         markDirty();
         requestRender();
+        if (res3.removed_or_trimmed > 0) { recordRiverHistory(beforeErase, selBeforeErase); committed = true; }
         showToast('橡皮扫除完成：调整 ' + res3.removed_or_trimmed + ' 条河道');
       } catch (e) { showToast('橡皮扫除失败：' + e.message, true); }
     } else if (d.type === 'node') {
+      var beforeNode = d.startRivers || cloneRiversState();
+      var selBeforeNode = d.riverId;
       if (d.finalLon !== undefined) {
         try {
           App.debug.riverMoveNodeCalls++;
@@ -2238,12 +2621,16 @@
           await reloadRivers();
           markDirty();
           requestRender();
+          recordRiverHistory(beforeNode, selBeforeNode);
+          committed = true;
           showToast('节点已移动（邻近节点按比例软跟随）');
         } catch (e) { showToast('节点移动失败：' + e.message, true); await reloadRivers(); }
       } else {
         await reloadRivers();
       }
     }
+    updateUndoUI();
+    return { committed: committed };
   }
 
   /* ---------------- canvas events ---------------- */
@@ -2252,31 +2639,39 @@
     var p = mousePos(e);
     App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
     hideHover();
-    if (App.mode === 'browse') {
+    var spaceActive = !!App.spacePan || (App.sm && App.sm.getTransient() === 'space_pan');
+    if (spaceActive || App.mode === 'pan' || App.mode === 'human' || App.mode === 'override') {
       App.drag = {
         type: 'pan', startX: p.x, startY: p.y,
         startOffX: App.view.offX, startOffY: App.view.offY,
-        moved: false
+        moved: false, space: spaceActive
       };
+      if (!spaceActive && App.sm) App.sm.setTransient('dragging');
       startInteractionLoop();
       updateCursor();
+      updateUndoUI();
       return;
     }
-    if (App.mode === 'terrain') {
+    if (App.mode === 'sculpt') {
       if (!insideWorld(p.x, p.y)) return;
+      if (blockWriteDuringRecompute('地形雕刻')) return;
       App.drag = { type: 'brush' };
+      if (App.sm) App.sm.setTransient('dragging');
       App.terrainLastDab = { x: p.x, y: p.y };
       startInteractionLoop();
       terrainDab(p.x, p.y);
+      updateUndoUI();
       requestRender();
       return;
     }
     if (App.mode === 'river') {
       if (!insideWorld(p.x, p.y)) return;
       if (App.riverAction === 'free') {
-        App.drag = { type: 'draw', points: [] };
+        App.drag = { type: 'draw', points: [], beforeRivers: cloneRiversState(), selectedBefore: App.selectedRiverId };
+        if (App.sm) App.sm.setTransient('river_draft');
         startInteractionLoop();
         addDrawPoint(p.x, p.y);
+        updateUndoUI();
         requestRender();
       } else if (App.riverAction === 'redraw') {
         var hit = hitTestRiver(p.x, p.y);
@@ -2285,16 +2680,21 @@
           showToast('重画模式：请点中一条旧河后直接拖拽画新线', true);
           return;
         }
+        var prevSel = App.selectedRiverId;
         App.selectedRiverId = (hit.properties || {}).river_id;
         renderRiverList();
-        App.drag = { type: 'draw', points: [], redrawOf: App.selectedRiverId };
+        App.drag = { type: 'draw', points: [], redrawOf: App.selectedRiverId, beforeRivers: cloneRiversState(), selectedBefore: prevSel };
+        if (App.sm) App.sm.setTransient('river_draft');
         startInteractionLoop();
         addDrawPoint(p.x, p.y);
+        updateUndoUI();
         requestRender();
       } else if (App.riverAction === 'eraser') {
-        App.drag = { type: 'erase', points: [] };
+        App.drag = { type: 'erase', points: [], beforeRivers: cloneRiversState(), selectedBefore: App.selectedRiverId };
+        if (App.sm) App.sm.setTransient('river_draft');
         startInteractionLoop();
         addEraserPoint(p.x, p.y);
+        updateUndoUI();
         requestRender();
       } else if (App.riverAction === 'nodes') {
         if (!App.showNodes) {
@@ -2305,14 +2705,19 @@
         if (nh) {
           var f = findRiver(nh.riverId);
           if (f) {
+            var prevSel2 = App.selectedRiverId;
             App.selectedRiverId = nh.riverId;
             renderRiverList();
             App.drag = {
               type: 'node', riverId: nh.riverId, index: nh.index,
-              startCoords: cloneCoords(f)
+              startCoords: cloneCoords(f),
+              startRivers: cloneRiversState(),
+              selectedBefore: prevSel2
             };
+            if (App.sm) App.sm.setTransient('river_draft');
             startInteractionLoop();
             updateCursor();
+            updateUndoUI();
             requestRender();
           }
         } else {
@@ -2352,11 +2757,13 @@
       }
       if (d.type === 'draw') {
         addDrawPoint(p.x, p.y);
+        updateUndoUI();
         requestRender();
         return;
       }
       if (d.type === 'erase') {
         addEraserPoint(p.x, p.y);
+        updateUndoUI();
         requestRender();
         return;
       }
@@ -2365,7 +2772,7 @@
         return;
       }
     }
-    if (App.mode === 'terrain') requestRender();
+    if (App.mode === 'sculpt') requestRender();
     scheduleHover(p.x, p.y);
   }
   function onMouseUp(e) {
@@ -2374,15 +2781,22 @@
     stopInteractionLoop();
     if (d.type === 'pan') {
       App.drag = null;
+      if (App.sm && App.sm.getTransient() === 'dragging') App.sm.clearTransient('dragging');
       updateCursor();
-      if (!d.moved) {
+      if (d.space || App.spacePan || (App.sm && App.sm.getTransient() === 'space_pan')) {
+        // space_pan swallows the click that follows mouseup so no accidental probe fires
+        App.suppressMapClick = true;
+        setTimeout(function () { App.suppressMapClick = false; }, 400);
+      } else if (!d.moved) {
         var p = mousePos(e);
         scheduleHover(p.x, p.y);
       }
+      updateUndoUI();
       return;
     }
     if (d.type === 'brush') {
       App.drag = null;
+      if (App.sm && App.sm.getTransient() === 'dragging') App.sm.clearTransient('dragging');
       requestRender();
       return;
     }
@@ -2421,6 +2835,7 @@
   /* ---------------- overrides / params / jobs ---------------- */
   async function addOverride() {
     if (!App.state) return;
+    if (blockWriteDuringRecompute('气候覆写')) return;
     var lon = parseFloat($('ovLon').value), lat = parseFloat($('ovLat').value);
     if (!isFinite(lon) || !isFinite(lat)) { showToast('请输入有效经纬度', true); return; }
     var body = {
@@ -2448,6 +2863,7 @@
   }
   async function deleteOverride(id) {
     if (!App.state) return;
+    if (blockWriteDuringRecompute('气候覆写')) return;
     try {
       var res = await post('/api/climate_overrides/delete', { project: App.state.name, id: id });
       App.tileImgs.clear();
@@ -2486,15 +2902,30 @@
     if (pct !== undefined) $('progressBar').style.transform = 'scaleX(' + (Math.max(0, Math.min(100, pct)) / 100) + ')';
     if (log !== undefined) $('progressLog').textContent = log || '';
   }
+  function setRecomputeBusy(on) {
+    App.recomputeBusy = !!on;
+    document.body.classList.toggle('recompute-busy', App.recomputeBusy);
+  }
+  function blockWriteDuringRecompute(what) {
+    if (!App.recomputeBusy) return false;
+    var now = Date.now();
+    if (!App._recomputeBlockToastAt || now - App._recomputeBlockToastAt > 900) {
+      App._recomputeBlockToastAt = now;
+      App.debug.blockedByRecompute = (App.debug.blockedByRecompute || 0) + 1;
+      showToast('气候重算进行中：暂禁用' + what + '写回（等待重算完成）', true);
+    }
+    return true;
+  }
   async function recompute() {
     if (!App.state) return;
-    if (App.jobPoll) { showToast('已有重算任务正在进行…'); return; }
+    if (App.jobPoll || App.recomputeBusy) { showToast('已有重算任务正在进行…'); return; }
+    setRecomputeBusy(true);
     try {
       var res = await post('/api/climate/recompute', { project: App.state.name });
       showProgress(true, 2, '启动 uuz 物理引擎调度…', '');
       App.jobPoll = setInterval(function () { pollJob(res.job_id); }, 220);
       pollJob(res.job_id);
-    } catch (e) { showToast('启动重算失败：' + e.message, true); }
+    } catch (e) { setRecomputeBusy(false); showToast('启动重算失败：' + e.message, true); }
   }
   async function pollJob(jobId) {
     try {
@@ -2503,6 +2934,7 @@
       showProgress(true, j.percent, j.stage, lastLog);
       if (j.status === 'done') {
         clearInterval(App.jobPoll); App.jobPoll = null;
+        setRecomputeBusy(false);
         await refreshState(true);
         markDirty();
         App.layer = 'climate';
@@ -2519,11 +2951,13 @@
           ' mm · 复盖 ' + (r.override_applied || 0) + ' 条 · 流线 ' + (r.streamline_count || 0) + ' 条');
       } else if (j.status === 'error') {
         clearInterval(App.jobPoll); App.jobPoll = null;
+        setRecomputeBusy(false);
         showProgress(false);
         showToast('重算失败：' + (j.error || '未知错误'), true);
       }
     } catch (e) {
       clearInterval(App.jobPoll); App.jobPoll = null;
+      setRecomputeBusy(false);
       showProgress(false);
       showToast('任务查询失败：' + e.message, true);
     }
@@ -2555,11 +2989,26 @@
 
   /* ---------------- modals ---------------- */
   function openModal(id) {
+    var el = $(id);
+    if (!el) return;
     closeProjectMenu();
     if (App.settingsOpen) closeSettings();
-    $(id).classList.add('open');
+    el.classList.add('open');
+    if (App.sm) App.sm.setTransient('modal');
   }
-  function closeModal(id) { $(id).classList.remove('open'); }
+  function closeModal(id) {
+    var el = $(id);
+    if (el) el.classList.remove('open');
+    if (App.sm && !document.querySelector('.modal-overlay.open')) {
+      if (App.sm.getTransient() === 'modal') App.sm.clearTransient('modal');
+    }
+  }
+  function closeTopModal() {
+    var el = document.querySelector('.modal-overlay.open');
+    if (!el) return null;
+    closeModal(el.id);
+    return el.id;
+  }
 
   async function createProject() {
     var name = $('newName').value.trim() || 'new_world';
@@ -2637,6 +3086,145 @@
     } catch (e) { showToast('导入 Azgaar/GeoJSON 失败：' + e.message, true); }
   }
 
+  /* ---------------- keyboard / space pan ---------------- */
+  function beginSpacePan() {
+    if (App.spacePan) return true;
+    if (App.sm) {
+      var tr = App.sm.getTransient();
+      if (tr !== null && tr !== 'space_pan') return false;
+      App.sm.setTransient('space_pan');
+    }
+    App.spacePan = true;
+    document.body.classList.add('space-pan');
+    updateCursor();
+    return true;
+  }
+  function endSpacePan(silent) {
+    if (App.sm && App.sm.getTransient() === 'space_pan') App.sm.clearTransient('space_pan');
+    document.body.classList.remove('space-pan');
+    if (!App.spacePan) return;
+    App.spacePan = false;
+    if (!silent) {
+      App.suppressMapClick = true;
+      setTimeout(function () { App.suppressMapClick = false; }, 400);
+    }
+    updateCursor();
+  }
+  function panBy(dx, dy) {
+    if (!App.state) return;
+    App.view.offX += dx;
+    App.view.offY += dy;
+    App.view.fitted = false;
+    App.lastGestureAt = performance.now();
+    startInteractionLoop();
+    requestRender();
+  }
+  function zoomByCenter(factor) {
+    if (!App.state) return;
+    var fit = getFitScale();
+    var ns = Math.max(fit * 0.8, Math.min(fit * 40, App.view.scale * factor));
+    if (Math.abs(ns - App.view.scale) < 1e-9) return;
+    var cx = App.canvasSize.w / 2, cy = App.canvasSize.h / 2;
+    var aspect = worldAspect();
+    var u = (cx - App.view.offX) / App.view.scale;
+    var v = (cy - App.view.offY) / (App.view.scale * aspect);
+    App.view.scale = ns;
+    App.view.offX = cx - u * ns;
+    App.view.offY = cy - v * ns * aspect;
+    App.view.fitted = false;
+    App.lastGestureAt = performance.now();
+    startInteractionLoop();
+    requestRender();
+  }
+  function openShortcuts() { openModal('modalShortcuts'); }
+  function handleEscapeKey() {
+    // fixed recovery priority: modal > river draft > current floating card / settings > browse mode
+    var modalEl = document.querySelector('.modal-overlay.open');
+    if (modalEl) { closeModal(modalEl.id); return; }
+    if (App.sm && App.sm.getTransient() === 'modal') App.sm.clearTransient('modal');
+    if (App.sm && App.sm.getTransient() === 'river_draft') { cancelRiverDraft(); return; }
+    if (App.sm && App.sm.getTransient() === 'dragging') { cancelActiveDragSilently(); return; }
+    if (App.settingsOpen) { closeSettings(); return; }
+    if ($('projectMenu') && $('projectMenu').classList.contains('open')) { closeProjectMenu(); return; }
+    if ($('layerPill') && $('layerPill').classList.contains('overflow-open')) {
+      $('layerPill').classList.remove('overflow-open');
+      if ($('btnPillOverflow')) $('btnPillOverflow').setAttribute('aria-expanded', 'false');
+      return;
+    }
+    if (App.sm) {
+      var r = App.sm.escape();
+      if (r && r.handled === 'space_pan') { endSpacePan(true); return; }
+      if (r && r.handled === 'panel') return;
+      if (r && r.handled === 'mode') return;
+    }
+  }
+  function handleKeyDown(e) {
+    var tgt = e.target;
+    var tag = String((tgt && tgt.tagName) || '').toLowerCase();
+    var isField = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(tgt && tgt.isContentEditable);
+    var key = e.key;
+    var lower = String(key || '').toLowerCase();
+    var modalOpen = !!document.querySelector('.modal-overlay.open');
+    if (isField) {
+      // strict: global shortcuts are fully disabled while typing; Esc may dismiss an open modal
+      if (key === 'Escape' && modalOpen) { e.preventDefault(); closeTopModal(); }
+      return;
+    }
+    if (key === 'Escape') { e.preventDefault(); handleEscapeKey(); return; }
+    if (modalOpen) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (lower === 's') { e.preventDefault(); saveProject(); return; }
+      if (lower === 'z') { e.preventDefault(); if (e.shiftKey) historyRedo(); else historyUndo(); return; }
+      if (lower === 'y') { e.preventDefault(); historyRedo(); return; }
+      return;
+    }
+    if (e.altKey) return;
+    if (e.code === 'Space' || key === ' ' || key === 'Spacebar') {
+      e.preventDefault();
+      if (e.repeat) return;
+      beginSpacePan();
+      return;
+    }
+    if (key === 'Tab') { e.preventDefault(); toggleUI(); return; }
+    if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+      e.preventDefault();
+      if (App.drag) return;
+      var step = e.shiftKey ? 180 : 60;
+      if (key === 'ArrowLeft') panBy(step, 0);
+      else if (key === 'ArrowRight') panBy(-step, 0);
+      else if (key === 'ArrowUp') panBy(0, step);
+      else panBy(0, -step);
+      return;
+    }
+    if (key === '+' || key === '=') { e.preventDefault(); zoomByCenter(1.25); return; }
+    if (key === '-' || key === '_') { e.preventDefault(); zoomByCenter(0.8); return; }
+    if (lower === 'f') { e.preventDefault(); fitView(); return; }
+    if (lower === 'l') { e.preventDefault(); toggleLightCard(); return; }
+    if (key === '?' || (key === '/' && e.shiftKey)) { e.preventDefault(); openShortcuts(); return; }
+    if (MODE_BY_KEY[key]) {
+      if (App.drag || App.spacePan || (App.sm && (App.sm.getTransient() === 'dragging' || App.sm.getTransient() === 'river_draft' || App.sm.getTransient() === 'space_pan'))) {
+        var now = Date.now();
+        if (!App._numKeyTipAt || now - App._numKeyTipAt > 1200) {
+          App._numKeyTipAt = now;
+          showToast('拖拽 / 落笔中已禁用数字键切换工具', true);
+        }
+        return;
+      }
+      e.preventDefault();
+      setMode(MODE_BY_KEY[key], { reveal: true });
+      return;
+    }
+  }
+  function handleKeyUp(e) {
+    if (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') {
+      var tgt = e.target;
+      var tag = String((tgt && tgt.tagName) || '').toLowerCase();
+      var isField = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(tgt && tgt.isContentEditable);
+      if (isField) return;
+      if (App.spacePan) { e.preventDefault(); endSpacePan(false); }
+    }
+  }
+
   /* ---------------- bind events ---------------- */
   function bindEvents() {
     var canvas = $('map');
@@ -2648,13 +3236,21 @@
     window.addEventListener('mouseup', onMouseUp);
     canvas.addEventListener('mouseleave', onMouseLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('blur', function () { stopInteractionLoop(); });
+    window.addEventListener('blur', function () { stopInteractionLoop(); endSpacePan(true); });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    canvas.addEventListener('click', function (e) {
+      if (App.suppressMapClick) {
+        App.suppressMapClick = false;
+        App.debug.spacePanClicksSwallowed = (App.debug.spacePanClicksSwallowed || 0) + 1;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
     canvas.addEventListener('dblclick', function (e) {
       if (!App.state) return;
       var p = mousePos(e);
       var ll = screenToLonLat(p.x, p.y);
-      if (App.mode === 'browse' && insideWorld(p.x, p.y)) {
+      if ((App.mode === 'pan' || App.mode === 'human' || App.mode === 'override') && insideWorld(p.x, p.y)) {
         // zoom in around click
         var fit = getFitScale();
         var ns = Math.min(fit * 40, App.view.scale * 1.7);
@@ -2669,8 +3265,24 @@
     });
 
     document.querySelectorAll('.mode-btn').forEach(function (b) {
-      b.addEventListener('click', function () { setMode(b.getAttribute('data-mode')); });
+      b.addEventListener('click', function () { setMode(b.getAttribute('data-mode'), { reveal: true }); });
     });
+    if ($('btnLightCard')) $('btnLightCard').addEventListener('click', toggleLightCard);
+    if ($('btnShortcuts')) $('btnShortcuts').addEventListener('click', openShortcuts);
+    if ($('toolCardBadge')) $('toolCardBadge').addEventListener('click', function () { if (App.sm) App.sm.restoreToolCard(); });
+    if ($('btnCollapseLeft')) $('btnCollapseLeft').addEventListener('click', function () { if (App.sm) App.sm.setPanel('left', false); });
+    if ($('btnCollapseRight')) $('btnCollapseRight').addEventListener('click', function () { if (App.sm) App.sm.setPanel('right', false); });
+    if ($('btnPillOverflow')) {
+      $('btnPillOverflow').addEventListener('click', function (e) {
+        e.stopPropagation();
+        var pill = $('layerPill');
+        var open = !pill.classList.contains('overflow-open');
+        pill.classList.toggle('overflow-open', open);
+        this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+    if ($('btnHistoryUndo')) $('btnHistoryUndo').addEventListener('click', function () { historyUndo(); });
+    if ($('btnHistoryRedo')) $('btnHistoryRedo').addEventListener('click', function () { historyRedo(); });
     document.querySelectorAll('#layerPill button[data-view]').forEach(function (b) {
       b.addEventListener('click', function () { selectView(b.getAttribute('data-view')); });
     });
@@ -2680,6 +3292,7 @@
     if ($('showGraticulePill')) {
       $('showGraticulePill').addEventListener('change', function () {
         App.showGraticule = this.checked;
+        saveViewPrefsDebounced();
         requestRender();
       });
     }
@@ -2690,9 +3303,10 @@
       App.showOcean = this.checked;
       syncOceanCheckboxes();
       if (App.showOcean && App.state && App.state.has_climate) fetchStreamlines();
+      saveViewPrefsDebounced();
       requestRender();
     });
-    $('showRivers').addEventListener('change', function () { App.showRivers = this.checked; requestRender(); });
+    $('showRivers').addEventListener('change', function () { App.showRivers = this.checked; saveViewPrefsDebounced(); requestRender(); });
     if ($('showHuman')) {
       $('showHuman').addEventListener('change', function () { setHumanOverlay(this.checked); });
     }
@@ -2776,39 +3390,8 @@
         showToast(res.message || '插件状态已更新');
       } catch (e) { showToast('插件请求失败：' + e.message, true); }
     });
-    window.addEventListener('keydown', function (e) {
-      var tgt = e.target;
-      var tag = String((tgt && tgt.tagName) || '').toLowerCase();
-      var isField = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(tgt && tgt.isContentEditable);
-      if (e.key === 'Tab' && !isField && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (document.querySelector('.modal-overlay.open')) return;
-        e.preventDefault();
-        toggleUI();
-        return;
-      }
-      if (isField) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && App.mode === 'terrain') {
-        e.preventDefault();
-        undoTerrain();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        saveProject();
-      } else if (e.key === 'Escape') {
-        var openModalEl = document.querySelector('.modal-overlay.open');
-        if (openModalEl) {
-          openModalEl.classList.remove('open');
-        } else if (App.settingsOpen) {
-          closeSettings();
-        } else if ($('projectMenu') && $('projectMenu').classList.contains('open')) {
-          closeProjectMenu();
-        } else if (App.drag) {
-          App.drag = null;
-          stopInteractionLoop();
-          updateCursor();
-          requestRender();
-        }
-      }
-    });
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('beforeunload', function (e) {
       if (!App.dirty) return;
       e.preventDefault();
@@ -2817,6 +3400,11 @@
     });
     document.addEventListener('click', function (e) {
       if (!e.target || !e.target.closest || !e.target.closest('.proj-cluster')) closeProjectMenu();
+      var pill = $('layerPill');
+      if (pill && pill.classList.contains('overflow-open') && (!e.target || !e.target.closest || !e.target.closest('#layerPill'))) {
+        pill.classList.remove('overflow-open');
+        if ($('btnPillOverflow')) $('btnPillOverflow').setAttribute('aria-expanded', 'false');
+      }
     });
 
     // river controls
@@ -2855,9 +3443,11 @@
     $('btnClearAuto').addEventListener('click', async function () {
       if (!App.state) return;
       try {
+        var beforeClear = cloneRiversState();
         var res = await post('/api/rivers/clear_auto', { project: App.state.name });
         await reloadRivers();
         markDirty();
+        if (res.removed > 0) recordRiverHistory(beforeClear, App.selectedRiverId);
         showToast('已清空自动 D8 河 ' + res.removed + ' 条，保留手绘河 ' + res.remaining + ' 条');
       } catch (e) { showToast('清空自动河失败：' + e.message, true); }
     });
@@ -2866,10 +3456,13 @@
       if (!App.selectedRiverId) { showToast('请先在河网列表或地图上选中一条河', true); return; }
       try {
         var rid = App.selectedRiverId;
+        var beforeDel = cloneRiversState();
+        var prevSel = App.selectedRiverId;
         await post('/api/rivers/delete', { project: App.state.name, river_id: rid });
         App.selectedRiverId = null;
         await reloadRivers();
         markDirty();
+        recordRiverHistory(beforeDel, prevSel);
         showToast('已删除选中河道 ' + rid);
       } catch (e) { showToast('删除失败：' + e.message, true); }
     });
@@ -2960,7 +3553,7 @@
       b.addEventListener('click', function () { closeModal(b.getAttribute('data-close')); });
     });
     document.querySelectorAll('.modal-overlay').forEach(function (ov) {
-      ov.addEventListener('mousedown', function (e) { if (e.target === ov) ov.classList.remove('open'); });
+      ov.addEventListener('mousedown', function (e) { if (e.target === ov) closeModal(ov.id); });
     });
     document.querySelectorAll('#newModeTabs .tab-btn').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -3014,6 +3607,7 @@
 
   /* ---------------- init ---------------- */
   async function init() {
+    initStateMachine();
     bindEvents();
     resizeCanvas();
     applyResponsiveDocks();
@@ -3024,8 +3618,7 @@
       applyResponsiveDocks();
       if (App.state && !App.view.fitted) fitView();
     });
-    // ensure default modes / labels
-    setMode('browse');
+    // ensure default labels
     setRiverAction('free');
     setBrush('raise');
     setTier(1);
@@ -3039,6 +3632,7 @@
     } catch (e) {
       showToast('初始化失败：' + e.message, true);
     }
+    updateUndoUI();
     window.__studio = {
       getApp: function () { return App; },
       getState: function () { return App.state; },
@@ -3056,6 +3650,26 @@
       getSettingsOpen: function () { return !!App.settingsOpen; },
       toggleDock: toggleDock,
       getDockState: function () { return { left: !!App.leftDockCollapsed, right: !!App.rightDockCollapsed, narrow: isNarrowViewport() }; },
+      getUIState: function () { return App.sm ? App.sm.getState() : null; },
+      getUIPrefs: function () { return App.sm ? App.sm.getPrefs() : null; },
+      toggleLightCard: toggleLightCard,
+      openShortcuts: openShortcuts,
+      getUndoState: function () {
+        var h = App.history;
+        var top = h.stack.length ? h.stack[h.stack.length - 1] : null;
+        return {
+          steps: h.stack.length + draftStrokeCount(),
+          committed: h.stack.length,
+          redo: h.redo.length,
+          topKind: top ? top.kind : null,
+          draft: draftStrokeCount() > 0,
+          label: $('undoStatusText') ? $('undoStatusText').textContent : ''
+        };
+      },
+      historyUndo: historyUndo,
+      historyRedo: historyRedo,
+      getRecomputeBusy: function () { return !!App.recomputeBusy; },
+      setRecomputeBusy: setRecomputeBusy,
       getPerf: function () {
         return {
           overlayRenders: App.debug.overlayRenders || 0,
@@ -3119,7 +3733,10 @@
       },
       getRivers: function () { return App.rivers; },
       openGallery: function () { renderGallery(); openModal('modalGallery'); },
-      closeModals: function () { document.querySelectorAll('.modal-overlay.open').forEach(function (m) { m.classList.remove('open'); }); },
+      closeModals: function () {
+        var opens = document.querySelectorAll('.modal-overlay.open');
+        for (var i = 0; i < opens.length; i++) closeModal(opens[i].id);
+      },
       setHoverForTest: async function (lon, lat) {
         var p = lonLatToScreen(lon, lat);
         App.pointer.inside = true;

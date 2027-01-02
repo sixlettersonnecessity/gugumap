@@ -1,0 +1,608 @@
+{
+  "schema": "xuzhi-ui-v2-p1-perf-1.0",
+  "captured_at": "2027-01-02T13:15:08+0800",
+  "task": "XUZHI-UI-V2-001 v1.1 / P1 acceptance verification",
+  "repo_branch": "feat/studio-ui-v2",
+  "baseline_commit": "97a67fb",
+  "p0_commit": "f17e714",
+  "functional_report_path": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\geo_p1_functional_report.json",
+  "environment": {
+    "base_url": "http://127.0.0.1:8765",
+    "browser": "Edge msedge.exe",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "device_scale_factor": 1,
+    "project": "gross_world",
+    "grid": [
+      4096,
+      1792
+    ],
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "webgl": {
+      "ready": true,
+      "fps": 0.6,
+      "frames": 2,
+      "texture_width": 16384,
+      "texture_height": 7168,
+      "height_hd_in_use": true,
+      "height_hd_level": "16k",
+      "height_hd_available": true,
+      "style_mode": 0
+    },
+    "p1_ui": {
+      "railWidth": 48,
+      "railButtons": [
+        "pan",
+        "sculpt",
+        "river",
+        "human",
+        "override"
+      ],
+      "ui": {
+        "mode": "pan",
+        "panel": {
+          "left": {
+            "open": true,
+            "card": "tool"
+          },
+          "right": {
+            "open": true
+          }
+        },
+        "transient": null,
+        "narrow": false
+      },
+      "prefsVersion": null
+    }
+  },
+  "idle": {
+    "duration_s": 5.0,
+    "raf_callbacks_executed": 0,
+    "raf_callbacks_scheduled": 0,
+    "raf_callbacks_per_sec": 0.0,
+    "overlay_renders_delta": 0,
+    "webgl_draws_delta": 0,
+    "gl_frames_drawn": 0,
+    "gl_frames_per_sec": 0.0,
+    "reported_fps_after_idle": 0.6,
+    "perf_metrics_delta": {
+      "TaskDuration_s": 0.0018,
+      "ScriptDuration_s": 0,
+      "LayoutDuration_s": 0,
+      "RecalcStyleDuration_s": 0,
+      "JSHeapUsedSize": 3815484
+    },
+    "cdp_process_cpuTime_delta": {
+      "GPU:28624": 0.0016,
+      "browser:12388": 0.0159,
+      "entity_extraction_service.mojom.Extractor:13400": 0.0001,
+      "network.mojom.NetworkService:8544": 0.0048,
+      "renderer:12912": 0.0034,
+      "renderer:20580": 0.0,
+      "storage.mojom.StorageService:15668": 0.0001
+    },
+    "gpu_process_cpuTime_delta_s": 0.0016,
+    "renderer_process_cpuTime_delta_s": 0,
+    "browser_process_cpuTime_delta_s": 0.0159,
+    "note": "Browser-target CDP SystemInfo.getProcessInfo cpuTime (seconds) delta over the 5s idle window; GPU process delta approximates GPU/compositor CPU-side load. Main-thread CPU from Performance.getMetrics."
+  },
+  "pan": {
+    "samples": 376,
+    "p50_ms": 5.9,
+    "p95_ms": 9.1,
+    "p99_ms": 12.3,
+    "max_ms": 34.0,
+    "mean_ms": 5.941,
+    "fps_from_mean": 168.33,
+    "gl_frames_drawn": 375,
+    "webgl_draws": 375,
+    "overlay_renders": 77,
+    "moves_sent": 75,
+    "duration_s": 2.22
+  },
+  "zoom": {
+    "samples": 373,
+    "p50_ms": 5.6,
+    "p95_ms": 9.7,
+    "p99_ms": 14.5,
+    "max_ms": 48.1,
+    "mean_ms": 5.976,
+    "fps_from_mean": 167.33,
+    "gl_frames_drawn": 372,
+    "webgl_draws": 372,
+    "overlay_renders": 76,
+    "wheel_events": 76,
+    "duration_s": 2.223
+  },
+  "post_interaction_idle": {
+    "duration_s": 3.0,
+    "raf_callbacks_delta": 0,
+    "gl_frames_delta": 0,
+    "webgl_draws_delta": 0,
+    "overlay_renders_delta": 0
+  },
+  "clearance_1280x720": {
+    "default": {
+      "docks": {
+        "left": false,
+        "right": true,
+        "narrow": true
+      },
+      "view": {
+        "w": 1280,
+        "h": 720
+      },
+      "ratio": 0.7710280373831776,
+      "hit": 4950,
+      "tot": 6420,
+      "blocked": {
+        "v": 255,
+        "card": 198,
+        "layerHint": 126,
+        "H3": 120,
+        "k": 102,
+        "tdStatus": 74,
+        "layerPill": 65,
+        "tdCard": 58
+      }
+    },
+    "sculpt_tool_open": {
+      "docks": {
+        "left": false,
+        "right": true,
+        "narrow": true
+      },
+      "ratio": 0.7853582554517134,
+      "hit": 5042,
+      "tot": 6420,
+      "blocked": {
+        "card": 227,
+        "v": 135,
+        "BUTTON": 120,
+        "H3": 68,
+        "brushButtons": 68,
+        "layerPill": 65,
+        "k": 45,
+        "field-row": 42
+      }
+    },
+    "right_open": {
+      "docks": {
+        "left": true,
+        "right": false,
+        "narrow": true
+      },
+      "ratio": 0.7948598130841121,
+      "hit": 5103,
+      "tot": 6420,
+      "blocked": {
+        "card probe-card": 222,
+        "lgDesc": 220,
+        "lgName": 180,
+        "legend": 111,
+        "probeContent": 66,
+        "layerPill": 65,
+        "H3": 43,
+        "BUTTON": 40
+      }
+    },
+    "river_drawer": {
+      "docks": {
+        "left": false,
+        "right": true,
+        "narrow": true
+      },
+      "ratio": 0.7674454828660436,
+      "hit": 4927,
+      "tot": 6420,
+      "blocked": {
+        "BUTTON": 205,
+        "card river-card": 200,
+        "active": 91,
+        "H3": 68,
+        "river-item": 67,
+        "layerPill": 65,
+        "riverWidth": 42,
+        "CANVAS": 42
+      }
+    },
+    "settings_open": {
+      "docks": {
+        "left": true,
+        "right": true,
+        "narrow": true
+      },
+      "settings": true,
+      "legend_opacity": "0",
+      "ratio": 0.7004672897196261,
+      "hit": 4497,
+      "tot": 6420,
+      "blocked": {
+        "card": 256,
+        "LABEL": 252,
+        "hint": 197,
+        "drawer-body": 96,
+        "H3": 68,
+        "layerPill": 65,
+        "BUTTON": 64,
+        "drawer-section": 52
+      }
+    }
+  },
+  "mutex_1280": {
+    "default": {
+      "state": {
+        "mode": "pan",
+        "panel": {
+          "left": {
+            "open": true,
+            "card": "tool"
+          },
+          "right": {
+            "open": false
+          }
+        },
+        "transient": null,
+        "narrow": true
+      },
+      "leftBarW": 281.59375,
+      "rightBarW": 40,
+      "leftTabW": 0,
+      "rightTabW": 40
+    },
+    "sculpt_tool_open": {
+      "state": {
+        "mode": "sculpt",
+        "panel": {
+          "left": {
+            "open": true,
+            "card": "tool"
+          },
+          "right": {
+            "open": false
+          }
+        },
+        "transient": null,
+        "narrow": true
+      },
+      "leftBarW": 281.59375,
+      "rightBarW": 40,
+      "leftTabW": 0,
+      "rightTabW": 40
+    },
+    "right_open": {
+      "state": {
+        "mode": "sculpt",
+        "panel": {
+          "left": {
+            "open": false,
+            "card": "tool"
+          },
+          "right": {
+            "open": true
+          }
+        },
+        "transient": null,
+        "narrow": true
+      },
+      "leftBarW": 40,
+      "rightBarW": 281.59375,
+      "leftTabW": 40,
+      "rightTabW": 0
+    },
+    "river_open": {
+      "state": {
+        "mode": "river",
+        "panel": {
+          "left": {
+            "open": true,
+            "card": "tool"
+          },
+          "right": {
+            "open": false
+          }
+        },
+        "transient": null,
+        "narrow": true
+      },
+      "leftBarW": 281.59375,
+      "rightBarW": 40,
+      "leftTabW": 0,
+      "rightTabW": 40
+    }
+  },
+  "overflow_under_1280": {
+    "inline": {
+      "checksDisplay": "none",
+      "btnDisplay": "flex"
+    },
+    "menu": {
+      "open": true,
+      "display": "flex"
+    }
+  },
+  "sandbox_river": {
+    "project": "a_p1_shot",
+    "created": true,
+    "rivers_before": 6,
+    "state": {
+      "mode": "river",
+      "panel": {
+        "left": {
+          "open": true,
+          "card": "tool"
+        },
+        "right": {
+          "open": true
+        }
+      },
+      "transient": null,
+      "narrow": false
+    },
+    "mode": "river",
+    "rivers": 7,
+    "undo": {
+      "steps": 1,
+      "committed": 1,
+      "redo": 0,
+      "topKind": "river",
+      "draft": false,
+      "label": "可撤 1 步 · 撤销·河道"
+    },
+    "undoText": "可撤 1 步 · 撤销·河道",
+    "toast_shown": false,
+    "panelRiverVisible": true,
+    "rightBarW": 320,
+    "leftBarW": 320
+  },
+  "screenshots": {
+    "mutex_1280": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_p1_1280_mutex.png",
+      "bytes": 836534,
+      "viewport": [
+        1280,
+        720
+      ],
+      "project": "gross_world",
+      "state": {
+        "state": {
+          "mode": "sculpt",
+          "panel": {
+            "left": {
+              "open": true,
+              "card": "tool"
+            },
+            "right": {
+              "open": false
+            }
+          },
+          "transient": null,
+          "narrow": true
+        },
+        "mode": "sculpt",
+        "toast_shown": false,
+        "panelTerrainVisible": true,
+        "prefsVersion": 1,
+        "prefsMode": "sculpt",
+        "leftBarW": 281.59375,
+        "rightBarW": 40,
+        "rightTabW": 40,
+        "undoText": "可撤 0 步 · 暂无历史"
+      },
+      "recaptured_clean_pointer_leave": true
+    },
+    "river_drawer": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_p1_river_drawer.png",
+      "bytes": 1019201,
+      "viewport": [
+        1920,
+        1080
+      ],
+      "state": {
+        "state": {
+          "mode": "river",
+          "panel": {
+            "left": {
+              "open": true,
+              "card": "tool"
+            },
+            "right": {
+              "open": true
+            }
+          },
+          "transient": null,
+          "narrow": false
+        },
+        "mode": "river",
+        "rivers": 7,
+        "undo": {
+          "steps": 1,
+          "committed": 1,
+          "redo": 0,
+          "topKind": "river",
+          "draft": false,
+          "label": "可撤 1 步 · 撤销·河道"
+        },
+        "undoText": "可撤 1 步 · 撤销·河道",
+        "toast_shown": false,
+        "panelRiverVisible": true,
+        "rightBarW": 320,
+        "leftBarW": 320
+      }
+    }
+  },
+  "network": {
+    "total_requests": 26,
+    "external_requests": [],
+    "external_count": 0,
+    "context2_external_requests": [],
+    "context2_external_count": 0,
+    "sandbox_external_requests": [],
+    "sandbox_external_count": 0
+  },
+  "console_errors": [],
+  "page_errors": [],
+  "context2_errors": {
+    "console": [],
+    "page": []
+  },
+  "sandbox_errors": {
+    "console": [],
+    "page": []
+  },
+  "baseline_comparison": {
+    "baseline_commit": "97a67fb",
+    "idle": {
+      "baseline": {
+        "duration_s": 5.001,
+        "raf_callbacks_executed": 865,
+        "raf_callbacks_per_sec": 172.99,
+        "gl_frames_drawn": 899,
+        "gl_frames_per_sec": 179.77,
+        "reported_fps_after_idle": 171.3
+      },
+      "p1": {
+        "duration_s": 5.0,
+        "raf_callbacks_executed": 0,
+        "raf_callbacks_per_sec": 0.0,
+        "gl_frames_drawn": 0,
+        "gl_frames_per_sec": 0.0,
+        "reported_fps_after_idle": 0.6
+      },
+      "raf_callbacks_delta": -865,
+      "gl_frames_delta": -899,
+      "task_duration_s": {
+        "baseline": 0.3905,
+        "p1": 0.0018,
+        "ratio": 0.0046
+      },
+      "script_duration_s": {
+        "baseline": 0.0712,
+        "p1": 0,
+        "ratio": 0.0
+      },
+      "gpu_process_cpu_s": {
+        "baseline": 3.3374,
+        "p1": 0.0016,
+        "ratio": 0.0005
+      },
+      "renderer_process_cpu_s": {
+        "baseline": 0.96,
+        "p1": 0,
+        "ratio": 0.0
+      },
+      "browser_process_cpu_s": {
+        "baseline": 0.0198,
+        "p1": 0.0159,
+        "ratio": 0.803
+      }
+    },
+    "pan": {
+      "baseline": {
+        "samples": 386,
+        "p50_ms": 5.9,
+        "p95_ms": 8.3,
+        "p99_ms": 8.6,
+        "max_ms": 11.0,
+        "mean_ms": 5.774,
+        "fps_from_mean": 173.18,
+        "gl_frames_drawn": 388,
+        "moves_sent": 75,
+        "duration_s": 2.23
+      },
+      "p1": {
+        "samples": 376,
+        "p50_ms": 5.9,
+        "p95_ms": 9.1,
+        "p99_ms": 12.3,
+        "max_ms": 34.0,
+        "mean_ms": 5.941,
+        "fps_from_mean": 168.33,
+        "gl_frames_drawn": 375,
+        "webgl_draws": 375,
+        "overlay_renders": 77,
+        "moves_sent": 75,
+        "duration_s": 2.22
+      },
+      "p95_ratio_p1_over_baseline": 1.0964,
+      "mean_ratio_p1_over_baseline": 1.0289,
+      "p95_threshold_ms_90pct": 9.222,
+      "p95_pass_not_worse_than_90pct": true
+    },
+    "zoom": {
+      "baseline": {
+        "samples": 370,
+        "p50_ms": 5.9,
+        "p95_ms": 9.3,
+        "p99_ms": 14.1,
+        "max_ms": 30.1,
+        "mean_ms": 5.964,
+        "fps_from_mean": 167.66,
+        "gl_frames_drawn": 371,
+        "wheel_events": 63,
+        "duration_s": 2.209
+      },
+      "p1": {
+        "samples": 373,
+        "p50_ms": 5.6,
+        "p95_ms": 9.7,
+        "p99_ms": 14.5,
+        "max_ms": 48.1,
+        "mean_ms": 5.976,
+        "fps_from_mean": 167.33,
+        "gl_frames_drawn": 372,
+        "webgl_draws": 372,
+        "overlay_renders": 76,
+        "wheel_events": 76,
+        "duration_s": 2.223
+      },
+      "p95_ratio_p1_over_baseline": 1.043,
+      "mean_ratio_p1_over_baseline": 1.002
+    }
+  },
+  "functional_suite": {
+    "passed": 76,
+    "total": 76,
+    "failed": [],
+    "errors": [],
+    "external": []
+  },
+  "checks": {
+    "idle_zero_raf": true,
+    "idle_zero_gl_frames": true,
+    "idle_zero_webgl_draws": true,
+    "idle_zero_overlay_renders": true,
+    "post_interaction_idle_zero_raf": true,
+    "post_interaction_idle_zero_gl_frames": true,
+    "pan_p95_not_worse_than_90pct": true,
+    "pan_gl_frames_drawn_gt_0": true,
+    "pan_webgl_draws_gt_0": true,
+    "zoom_gl_frames_drawn_gt_0": true,
+    "no_external_requests": true,
+    "no_console_errors": true,
+    "no_page_errors": true,
+    "rail_width_48": true,
+    "five_mode_buttons": true,
+    "prefs_version_1_written": true,
+    "mutex_1280_default_left_only": true,
+    "mutex_1280_right_tab_40px": true,
+    "mutex_1280_sculpt_tool_open": true,
+    "mutex_1280_right_open_collapses_left": true,
+    "mutex_1280_river_switches_to_left": true,
+    "settings_open_legend_hidden": true,
+    "overflow_under_1280_inline_hidden": true,
+    "overflow_menu_opens": true,
+    "sandbox_river_created_and_undostate": true,
+    "screenshot_mutex_exists": true,
+    "screenshot_river_exists": true,
+    "functional_suite_all_pass": true,
+    "clearance_default_ge_60pct": true,
+    "clearance_sculpt_tool_open_ge_60pct": true,
+    "clearance_right_open_ge_60pct": true,
+    "clearance_river_drawer_ge_60pct": true,
+    "clearance_settings_open_ge_60pct": true
+  },
+  "all_checks_pass": true
+}
