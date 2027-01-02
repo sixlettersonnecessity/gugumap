@@ -708,7 +708,7 @@ def run(args):
                   {"nonzero_classes": len(nonzero)})
             check("图例说明海洋格不参与陆地分类且统计非零类",
                   ("海洋格不参与陆地分类" in legend_text) and ("非零" in legend_text))
-            active_layer = js("() => Array.from(document.querySelectorAll('#layerButtons button.active')).map(b => b.getAttribute('data-layer'))")
+            active_layer = js("() => Array.from(document.querySelectorAll('#layerPill button[data-view].active')).map(b => b.getAttribute('data-view'))")
             check("气候图层按钮高亮", active_layer == ["climate"], active_layer)
 
             # ---------------- explain / hover soil moisture + override ----------------
@@ -775,12 +775,12 @@ def run(args):
             js("() => window.__geoDebug.closeModals()")
             time.sleep(0.25)
             page.click("#modeBrowse")
-            page.click('#layerButtons button[data-layer="terray"]')
+            page.click('#layerPill button[data-view="terray"]')
             time.sleep(0.25)
             check("可切换到 Terray 正射图层", js("() => window.__geoDebug.getApp().layer") == "terray")
             tile_bytes = api_bytes(base, "/api/tile?project=%s&kind=terray&z=0&x=0&y=0" % qproj)
             check("Terray 瓦片接口返回 PNG", tile_bytes[:8] == b"\x89PNG\r\n\x1a\n", len(tile_bytes))
-            page.click('#layerButtons button[data-layer="climate"]')
+            page.click('#layerPill button[data-view="climate"]')
             time.sleep(0.2)
 
             # ---------------- save & final no-error check ----------------

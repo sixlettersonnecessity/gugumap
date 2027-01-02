@@ -56,30 +56,14 @@
 
       <div id="panelBrowse" class="mode-panel">
         <div class="card">
-          <h3>图层与显示</h3>
-          <div class="layer-buttons" id="layerButtons">
-            <button data-layer="terrain" class="active" title="分层设色地形（烘焙瓦片）">分层设色</button>
-            <button data-layer="climate">柯本气候</button>
-            <button data-layer="clay" title="白模雕山（烘焙瓦片）">白模雕山</button>
-            <button data-layer="terray" id="layerTerray">Terray 正射</button>
-            <button data-layer="webgl" id="layerWebgl" title="WebGL2 实时渲染（实时卫星 / 实时分层设色 / 实时白模）">实时卫星 (WebGL2)</button>
-          </div>
-          <label class="check-row"><input type="checkbox" id="showOcean"><span>显示洋流流线（零上陆 RK2）</span></label>
+          <h3>显示叠加</h3>
           <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
-          <label class="check-row"><input type="checkbox" id="showHuman"><span>人文叠加（农田 / 城镇 / 道路）</span></label>
-          <div class="hint" id="layerHint">左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
+          <div class="hint" id="layerHint">主视图切换统一在底部胶囊条（仿卫星 / 分层设色 / 白模雕山 / 柯本气候 / Terray 正射），洋流 / 人文 / 经纬网叠加也在胶囊条右侧。左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
         </div>
         <div class="card webgl-card" id="webglCard">
-          <h3>实时卫星光照 <span class="badge b-pro">WebGL2</span></h3>
-          <div class="hint" id="webglStatus">未启用：点击 [实时卫星 (WebGL2)] 进入 Hex-Tiling + Height-Blend 实时着色。</div>
-          <div class="field-row">
-            <label>WebGL2 实时风格 <b id="styleModeVal">实时卫星</b></label>
-            <div class="style-buttons" id="webglStyleButtons">
-              <button data-style="0" class="active" title="实时卫星：Hex-Tiling 微材质 + 16 步长投影 + 谷底微雾">实时卫星</button>
-              <button data-style="1" title="实时分层设色：16 位高程连续色带 + 实时长投影 + 太阳角度拖动">实时分层设色</button>
-              <button data-style="2" title="实时白模雕山：16 位高程法线 + 实时长投影 + 山谷 AO">实时白模</button>
-            </div>
-          </div>
+          <h3>光照与起伏 <span class="badge b-pro">WebGL2</span></h3>
+          <label class="check-row realtime-toggle" title="默认开启：底部胶囊条 [仿卫星] / [分层设色] / [白模雕山] 走 WebGL2 实时渲染；关闭即调回烘焙瓦片，再打开恢复实时"><input type="checkbox" id="webglRealtimeToggle" checked><span>使用 WebGL2 实时光影（默认开）</span></label>
+          <div class="hint" id="webglStatus">正在准备 WebGL2 实时光影…</div>
           <div class="field-row">
             <label>太阳方位角 <b id="sunAzimuthVal">315°</b></label>
             <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="315">
@@ -206,15 +190,15 @@
       <div id="hoverTip"></div>
       <div id="legend"></div>
       <div id="layerPill">
-        <span class="pill-label">图层</span>
-        <button data-layer="terrain" class="active" title="分层设色地形（烘焙瓦片）">分层设色</button>
-        <button data-layer="climate">柯本气候</button>
-        <button data-layer="clay" title="白模雕山（烘焙瓦片）">白模雕山</button>
-        <button data-layer="terray">Terray</button>
-        <button data-layer="webgl" title="WebGL2 实时渲染（实时卫星 / 实时分层设色 / 实时白模）">实时卫星</button>
+        <button data-view="sat" class="active" title="仿卫星：WebGL2 实时卫星着色（Hex-Tiling 微材质 + 16 步长投影）；不支持 WebGL2 时静默回退烘焙瓦片">仿卫星</button>
+        <button data-view="hypso" title="分层设色：WebGL2 实时分层设色（16 位高程色带 + 立体阴影）；不支持 WebGL2 时静默回退烘焙瓦片">分层设色</button>
+        <button data-view="clay" title="白模雕山：WebGL2 实时白模雕山（16 位高程法线 + 山谷 AO）；不支持 WebGL2 时静默回退烘焙瓦片">白模雕山</button>
+        <button data-view="climate" title="柯本气候（烘焙瓦片）">柯本气候</button>
+        <button data-view="terray" title="Terray 正射（烘焙瓦片）">Terray 正射</button>
         <span class="sep"></span>
         <label class="inline-check"><input type="checkbox" id="showOceanPill"><span>洋流</span></label>
         <label class="inline-check"><input type="checkbox" id="showHumanPill"><span>人文</span></label>
+        <label class="inline-check"><input type="checkbox" id="showGraticulePill" checked><span>经纬网</span></label>
       </div>
       <div id="zoomControls">
         <button id="zoomIn" title="放大">＋</button>

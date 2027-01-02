@@ -244,22 +244,26 @@ def _check_defaults_and_ui(page, info):
             layers[b.getAttribute('data-layer')] = rectOf(b);
         });
         const pill = {};
-        document.querySelectorAll('#layerPill button[data-layer]').forEach((b) => {
-            pill[b.getAttribute('data-layer')] = rectOf(b);
+        document.querySelectorAll('#layerPill button[data-view]').forEach((b) => {
+            pill[b.getAttribute('data-view')] = rectOf(b);
         });
         const styles = [];
-        document.querySelectorAll('#webglStyleButtons button').forEach((b) => {
-            const o = rectOf(b);
-            o.style = b.getAttribute('data-style');
-            o.active = b.classList.contains('active');
-            styles.push(o);
+        ['sat', 'hypso', 'clay'].forEach((v) => {
+            const b = document.querySelector('#layerPill button[data-view="' + v + '"]');
+            if (b) {
+                const o = rectOf(b);
+                o.style = b.getAttribute('data-view');
+                o.active = b.classList.contains('active');
+                styles.push(o);
+            }
         });
         return {
             sunAzimuth: f('sunAzimuth'), sunElev: f('sunElev'),
             shadowStrength: f('shadowStrength'), macroContrast: f('macroContrast'),
-            showHuman: f('showHuman'), btnHumanGenerate: f('btnHumanGenerate'),
+            showHuman: f('showHumanPill'), btnHumanGenerate: f('btnHumanGenerate'),
             layers: layers, pill: pill, styles: styles,
-            styleModeVal: (q('styleModeVal') || {}).textContent || '',
+            realtimeOn: (q('webglRealtimeToggle') || {}).checked === true,
+            styleButtons: document.querySelectorAll('#webglStyleButtons button, .style-buttons button').length,
             labels: { az: f('sunAzimuthVal'), el: f('sunElevVal'),
                       shadow: f('shadowStrengthVal'), macro: f('macroContrastVal') }
         };
@@ -285,31 +289,30 @@ def _check_defaults_and_ui(page, info):
         raise RuntimeError("shadowStrength label missing: %r" % (ui["labels"],))
     if not (ui["labels"]["macro"]["text"] or "").endswith("×"):
         raise RuntimeError("macroContrast label missing: %r" % (ui["labels"],))
-    # [分层设色] and [白模雕山] layer buttons must be clearly labelled and visible in both switch bars
-    for key, want in (("terrain", "分层设色"), ("clay", "白模雕山")):
-        lb = (ui.get("layers") or {}).get(key)
-        if not lb or lb.get("text") != want:
-            raise RuntimeError("layer button %s label wrong: %r" % (key, lb))
-        if not (lb.get("visible") and lb.get("inView")):
-            raise RuntimeError("layer button %s is not clearly visible: %r" % (key, lb))
+    # UI dedupe: bottom pill is the sole view switcher; no duplicated buttons on the left
+    if ui.get("layers"):
+        raise RuntimeError("left sidebar must not duplicate view/layer buttons: %r" % (ui.get("layers"),))
+    if ui.get("styleButtons"):
+        raise RuntimeError("left sidebar must not contain WebGL style buttons: %r" % (ui.get("styleButtons"),))
+    if not ui.get("realtimeOn"):
+        raise RuntimeError("WebGL2 realtime lighting switch must default ON")
+    for key, want in (("sat", "仿卫星"), ("hypso", "分层设色"), ("clay", "白模雕山"),
+                      ("climate", "柯本气候"), ("terray", "Terray 正射")):
         pb = (ui.get("pill") or {}).get(key)
         if not pb or pb.get("text") != want:
-            raise RuntimeError("layer pill button %s label wrong: %r" % (key, pb))
+            raise RuntimeError("view pill button %s label wrong: %r" % (key, pb))
         if not (pb.get("visible") and pb.get("inView")):
-            raise RuntimeError("layer pill button %s is not clearly visible: %r" % (key, pb))
+            raise RuntimeError("view pill button %s is not clearly visible: %r" % (key, pb))
     styles = ui.get("styles") or []
-    want_styles = ["实时卫星", "实时分层设色", "实时白模"]
     if len(styles) != 3:
-        raise RuntimeError("expected 3 WebGL style buttons, got %r" % (styles,))
-    for i, (sb, want) in enumerate(zip(styles, want_styles)):
-        if sb.get("text") != want or sb.get("style") != str(i):
-            raise RuntimeError("style button %d wrong: %r" % (i, sb))
+        raise RuntimeError("expected 3 bottom-pill realtime style buttons, got %r" % (styles,))
+    for i, (sb, want) in enumerate(zip(styles, ["仿卫星", "分层设色", "白模雕山"])):
+        if sb.get("text") != want or sb.get("style") != ["sat", "hypso", "clay"][i]:
+            raise RuntimeError("style pill button %d wrong: %r" % (i, sb))
         if not (sb.get("visible") and sb.get("inView")):
-            raise RuntimeError("style button %d is not clearly visible: %r" % (i, sb))
+            raise RuntimeError("style pill button %d is not clearly visible: %r" % (i, sb))
         if bool(sb.get("active")) != (i == 0):
-            raise RuntimeError("style button default active state wrong: %r" % (styles,))
-    if (ui.get("styleModeVal") or "").strip() != "实时卫星":
-        raise RuntimeError("styleModeVal default label wrong: %r" % (ui.get("styleModeVal"),))
+            raise RuntimeError("style pill default active state wrong: %r" % (styles,))
     if int(float(params.get("styleMode", -1))) != 0 or int(wg.get("style_mode", -1)) != 0:
         raise RuntimeError("default styleMode must be 0 (satellite): params=%r info=%r" % (
             params.get("styleMode"), wg.get("style_mode")))
@@ -412,7 +415,7 @@ def _style_modes_check(page, tmp_dir, map_box):
     }}
 
     # ---- realtime hypsometric (实时分层设色) ----
-    page.locator('#webglStyleButtons button[data-style="1"]').click()
+    page.locator('#layerPill button[data-view="hypso"]').click()
     page.wait_for_function(
         "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
         " return g && g.ready && g.style_mode === 1 && Number(p.styleMode) === 1; }", timeout=30000)
@@ -427,11 +430,9 @@ def _style_modes_check(page, tmp_dir, map_box):
     title_hyp = page.evaluate("() => (document.getElementById('legendTitle') || {}).textContent || ''")
     if "实时分层设色" not in title_hyp:
         raise RuntimeError("hypsometric legend title missing: %r" % (title_hyp,))
-    if page.evaluate("() => document.getElementById('styleModeVal').textContent.trim()") != "实时分层设色":
-        raise RuntimeError("styleModeVal not updated for hypsometric")
-    active = page.evaluate("() => Array.from(document.querySelectorAll('#webglStyleButtons button.active')).map(b => b.getAttribute('data-style'))")
-    if active != ["1"]:
-        raise RuntimeError("style button active state wrong (hypsometric): %r" % (active,))
+    active = page.evaluate("() => Array.from(document.querySelectorAll('#layerPill button[data-view].active')).map(b => b.getAttribute('data-view'))")
+    if active != ["hypso"]:
+        raise RuntimeError("view pill active state wrong (hypsometric): %r" % (active,))
     _set_params(page, {"shadowStrength": 0.0})
     time.sleep(0.6)
     hyp_sh = _img_diff_stats(hyp, _canvas_image(page))
@@ -451,7 +452,7 @@ def _style_modes_check(page, tmp_dir, map_box):
     time.sleep(0.4)
 
     # ---- realtime clay sculpt (实时白模) ----
-    page.locator('#webglStyleButtons button[data-style="2"]').click()
+    page.locator('#layerPill button[data-view="clay"]').click()
     page.wait_for_function(
         "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
         " return g && g.ready && g.style_mode === 2 && Number(p.styleMode) === 2; }", timeout=30000)
@@ -467,11 +468,9 @@ def _style_modes_check(page, tmp_dir, map_box):
     title_clay = page.evaluate("() => (document.getElementById('legendTitle') || {}).textContent || ''")
     if "实时白模雕山" not in title_clay:
         raise RuntimeError("clay legend title missing: %r" % (title_clay,))
-    if page.evaluate("() => document.getElementById('styleModeVal').textContent.trim()") != "实时白模":
-        raise RuntimeError("styleModeVal not updated for clay")
-    active = page.evaluate("() => Array.from(document.querySelectorAll('#webglStyleButtons button.active')).map(b => b.getAttribute('data-style'))")
-    if active != ["2"]:
-        raise RuntimeError("style button active state wrong (clay): %r" % (active,))
+    active = page.evaluate("() => Array.from(document.querySelectorAll('#layerPill button[data-view].active')).map(b => b.getAttribute('data-view'))")
+    if active != ["clay"]:
+        raise RuntimeError("view pill active state wrong (clay): %r" % (active,))
     _set_params(page, {"shadowStrength": 0.0})
     time.sleep(0.6)
     clay_sh = _img_diff_stats(clay, _canvas_image(page))
@@ -491,7 +490,7 @@ def _style_modes_check(page, tmp_dir, map_box):
     time.sleep(0.4)
 
     # ---- back to realtime satellite ----
-    page.locator('#webglStyleButtons button[data-style="0"]').click()
+    page.locator('#layerPill button[data-view="sat"]').click()
     page.wait_for_function(
         "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
         " return g && g.ready && g.style_mode === 0 && Number(p.styleMode) === 0; }", timeout=30000)
@@ -499,11 +498,9 @@ def _style_modes_check(page, tmp_dir, map_box):
     sat_back = _img_diff_stats(_canvas_image(page), sat_canvas)
     if sat_back["mean"] > 0.5:
         raise RuntimeError("satellite style did not restore cleanly: %r" % (sat_back,))
-    if page.evaluate("() => document.getElementById('styleModeVal').textContent.trim()") != "实时卫星":
-        raise RuntimeError("styleModeVal not restored to satellite")
-    active = page.evaluate("() => Array.from(document.querySelectorAll('#webglStyleButtons button.active')).map(b => b.getAttribute('data-style'))")
-    if active != ["0"]:
-        raise RuntimeError("style button active state wrong after restore: %r" % (active,))
+    active = page.evaluate("() => Array.from(document.querySelectorAll('#layerPill button[data-view].active')).map(b => b.getAttribute('data-view'))")
+    if active != ["sat"]:
+        raise RuntimeError("view pill active state wrong after restore: %r" % (active,))
 
     out.update({
         "hypsometric": {

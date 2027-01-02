@@ -896,6 +896,79 @@ def rebuild_human(project, seed=0):
     return saved
 
 
+HD_HEIGHT_PNG = "height_hd.png"
+HD_HEIGHT_META = "height_hd.meta.json"
+
+
+def _hd_level_entry(cdir, raw):
+    if not isinstance(raw, dict):
+        return None
+    fn = str(raw.get("file") or HD_HEIGHT_PNG)
+    if "/" in fn or "\\" in fn or not fn.endswith(".png"):
+        return None
+    png = cdir / fn
+    if not png.exists():
+        return None
+    try:
+        tw = int(raw.get("tex_width") or 0)
+        th = int(raw.get("tex_height") or 0)
+        if tw < 2 or th < 2:
+            return None
+        lo = float(raw.get("height_min_m"))
+        hi = float(raw.get("height_max_m"))
+        if not (hi > lo):
+            return None
+        stat = png.stat()
+    except (OSError, TypeError, ValueError):
+        return None
+    item = dict(raw)
+    item["id"] = str(raw.get("id") or ("%dx%d" % (tw, th)))
+    item["file"] = fn
+    item["tex_width"] = tw
+    item["tex_height"] = th
+    item["height_min_m"] = lo
+    item["height_max_m"] = hi
+    item["height_step_m"] = float(raw.get("height_step_m") or ((hi - lo) / 65535.0))
+    item["path"] = str(png)
+    item["mtime_ns"] = int(stat.st_mtime_ns)
+    item["bytes"] = int(stat.st_size)
+    return item
+
+
+def height_hd_info(project):
+    """Return metadata for the optional high-resolution (4K/8K/16K) height skin, or None.
+
+    The HD height PNGs (RG8 packed, same format as height_rg8.png) are produced by
+    scripts/import_gross_world.py from the full 16K DEM under cache/webgl/.  The
+    largest level that fits gl.MAX_TEXTURE_SIZE is chosen by the browser; smaller
+    levels act as automatic fallbacks.
+    """
+    cdir = project.path / "cache" / "webgl"
+    meta_path = cdir / HD_HEIGHT_META
+    if not meta_path.exists():
+        return None
+    meta = read_json(meta_path, None)
+    if not isinstance(meta, dict):
+        return None
+    raw_levels = meta.get("levels")
+    if not raw_levels:
+        raw_levels = [meta]
+    levels = []
+    seen = set()
+    for raw in raw_levels:
+        item = _hd_level_entry(cdir, raw)
+        if not item or item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        levels.append(item)
+    if not levels:
+        return None
+    levels.sort(key=lambda it: (-int(it["tex_width"]), -int(it["tex_height"])))
+    out = dict(levels[0])
+    out["levels"] = levels
+    return out
+
+
 def materials_dir():
     return Path(WEB_DIR) / "assets" / "materials"
 

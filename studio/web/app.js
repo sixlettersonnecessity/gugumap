@@ -14,6 +14,9 @@
     projectName: null,
     mode: 'browse',
     layer: 'terrain',
+    viewKey: 'sat',
+    realtimeOn: true,
+    booted: false,
     brush: 'raise',
     brushRadius: 36,
     brushStrength: 0.55,
@@ -24,6 +27,7 @@
     showOcean: false,
     showRivers: true,
     showHuman: false,
+    showGraticule: true,
     showNodes: false,
     view: { scale: 1000, offX: 0, offY: 0, fitted: false },
     canvasSize: { w: 900, h: 700, dpr: 1 },
@@ -181,13 +185,26 @@
   }
   function clampLat(lat) { return Math.max(-89.5, Math.min(89.5, lat)); }
 
-  /* ---------------- river width law (mirror of core.constants) ---------------- */
-  function riverWidthPx(tier, f, widthScale, mapWidth) {
-    var tw = { 1: [1.0, 5.0], 2: [0.7, 2.6], 3: [0.5, 1.3] };
-    var t = tw[tier] || tw[2];
-    var ff = Math.max(0, Math.min(1, f));
-    var w = (t[0] + (t[1] - t[0]) * Math.pow(ff, 0.85)) * widthScale * (mapWidth / 1024);
-    return Math.max(0.35 * (mapWidth / 1024), w);
+  /* ---------------- river width law (screen-px atlas style, f^0.85) ---------------- */
+  var RIVER_TIER_PX = { 1: [0.85, 1.9, 3.0], 2: [0.65, 1.2, 1.8], 3: [0.5, 0.75, 1.0] };
+  var RIVER_COLORS = { 1: 'rgba(26,102,158,.93)', 2: 'rgba(50,132,184,.88)', 3: 'rgba(98,172,210,.82)' };
+  function riverTierWidth(tier, f) {
+    var t = RIVER_TIER_PX[tier] || RIVER_TIER_PX[2];
+    var w0 = t[0], wm = t[1], wd = t[2];
+    var ff = Math.max(0, Math.min(1, f || 0));
+    if (ff <= 0.5) return w0 + (wm - w0) * Math.pow(ff / 0.5, 0.85);
+    return wm + (wd - wm) * Math.pow((ff - 0.5) / 0.5, 0.85);
+  }
+  function riverZoomK(z) {
+    z = Math.max(0.8, Math.min(24, z || 1));
+    // old studio law: gentle growth zk=0.78 at world fit -> 1.0 at 7x, capped 1.22
+    var base = z <= 1 ? Math.log(z) / Math.log(0.8) : 0;
+    var k = z <= 1 ? 0.78 - 0.08 * base : 0.78 + 0.22 * Math.log(z) / Math.log(7);
+    return Math.max(0.7, Math.min(1.22, k));
+  }
+  function riverWidthPx(tier, f, widthScale, zoom) {
+    var ws = Math.max(0.5, Math.min(3, Number(widthScale) || 1));
+    return Math.max(0.4, riverTierWidth(tier, f) * ws * riverZoomK(zoom));
   }
 
   /* ---------------- rendering ---------------- */
@@ -261,48 +278,109 @@
     }
     ctx.restore();
   }
+  function rebuildRiverPaths(feats, s, zoom) {
+    var paths = [], pw = [], ptier = [], pcolor = [];
+    var binIdx = new Map();
+    var nseg = 0, npt = 0;
+    for (var i = 0; i < feats.length; i++) {
+      var feat = feats[i];
+      var coords = (feat.geometry && feat.geometry.coordinates) || [];
+      var n = coords.length;
+      if (n < 2) continue;
+      var props = feat.properties || {};
+      var tier = Number(props.tier) || 2;
+      if (!RIVER_TIER_PX[tier]) tier = 2;
+      var wscale = Number(props.width_scale) || 1.0;
+      var p0 = lonLatToScreen(coords[0][0], coords[0][1]);
+      var prevBin = -1;
+      npt += n;
+      for (var j = 0; j < n - 1; j++) {
+        var c0 = coords[j], c1 = coords[j + 1];
+        var x1, y1;
+        var p1 = lonLatToScreen(c1[0], c1[1]);
+        x1 = p1.x; y1 = p1.y;
+        if (Math.abs(c1[0] - c0[0]) > 180) {
+          // antimeridian seam: break the path instead of chording across the map
+          p0 = { x: x1, y: y1 };
+          prevBin = -1;
+          continue;
+        }
+        var f = (j + 0.5) / (n - 1);
+        var w = riverWidthPx(tier, f, wscale, zoom);
+        var q = Math.round(w * 20) / 20;
+        var key = tier + '|' + q;
+        var b = binIdx.get(key);
+        if (b === undefined) {
+          b = paths.length;
+          binIdx.set(key, b);
+          paths.push(new Path2D());
+          pw.push(q);
+          ptier.push(tier);
+          pcolor.push(RIVER_COLORS[tier] || RIVER_COLORS[2]);
+        }
+        var path = paths[b];
+        if (b !== prevBin) path.moveTo(p0.x, p0.y);
+        path.lineTo(x1, y1);
+        prevBin = b;
+        nseg++;
+        p0 = { x: x1, y: y1 };
+      }
+    }
+    return { paths: paths, pw: pw, ptier: ptier, pcolor: pcolor, nseg: nseg, npt: npt, zoom: zoom };
+  }
   function drawRivers(ctx) {
     var feats = (App.rivers && App.rivers.features) || [];
     if (!feats.length) return;
     var s = App.view.scale;
+    var fit = getFitScale();
+    var zoom = Math.max(0.8, Math.min(24, fit > 1e-6 ? s / fit : 1));
+    var cs = App.canvasSize;
+    var cacheKey = [s.toFixed(4), App.view.offX.toFixed(3), App.view.offY.toFixed(3),
+      cs.w, cs.h, zoom.toFixed(4), feats.length,
+      App.state ? App.state.river_version : 0].join('|');
+    if (!App._riverCache || App._riverCache.key !== cacheKey) {
+      App._riverCache = { key: cacheKey, data: rebuildRiverPaths(feats, s, zoom) };
+    }
+    var R = App._riverCache.data;
+    var n = R.paths.length;
     ctx.save();
-    ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (var i = 0; i < feats.length; i++) {
-      var feat = feats[i];
-      var coords = (feat.geometry && feat.geometry.coordinates) || [];
-      if (coords.length < 2) continue;
-      var props = feat.properties || {};
-      var tier = Number(props.tier) || 2;
-      if (!TIER_NAMES[tier]) tier = 2;
-      var wscale = Number(props.width_scale) || 1.0;
-      var selected = props.river_id === App.selectedRiverId;
-      var pts = [];
-      for (var k = 0; k < coords.length; k++) pts.push(lonLatToScreen(coords[k][0], coords[k][1]));
-      var seglens = [];
-      var total = 0;
-      for (var j = 0; j < pts.length - 1; j++) {
-        var dx = pts[j + 1].x - pts[j].x;
-        var dy = pts[j + 1].y - pts[j].y;
-        var l = Math.sqrt(dx * dx + dy * dy);
-        seglens.push(l); total += l;
-      }
-      if (total < 0.5) continue;
-      var acc = 0;
-      for (var m = 0; m < pts.length - 1; m++) {
-        var fm = (acc + seglens[m] * 0.5) / total;
-        acc += seglens[m];
-        var w = riverWidthPx(tier, fm, wscale, s);
-        if (w < 0.35) w = 0.35;
-        var wo = w + Math.max(1.1, w * 0.48);
-        if (selected) wo += 2.0;
-        ctx.strokeStyle = selected ? 'rgba(255,205,110,.92)' : 'rgba(6,34,52,.86)';
-        ctx.lineWidth = wo;
-        ctx.beginPath(); ctx.moveTo(pts[m].x, pts[m].y); ctx.lineTo(pts[m + 1].x, pts[m + 1].y); ctx.stroke();
-        ctx.strokeStyle = selected ? '#ffe4ac' :
-          (tier === 1 ? '#a8edff' : (tier === 2 ? '#7fd6ff' : '#69bfe8'));
-        ctx.lineWidth = w;
-        ctx.beginPath(); ctx.moveTo(pts[m].x, pts[m].y); ctx.lineTo(pts[m + 1].x, pts[m + 1].y); ctx.stroke();
+    ctx.lineJoin = 'round';
+    // trunk rivers get one uniform whisper-soft deep-teal underlay (never per-segment)
+    for (var b = 0; b < n; b++) {
+      if (R.ptier[b] !== 1) continue;
+      var wpx = Math.max(0.6, R.pw[b]);
+      ctx.lineWidth = wpx + 0.8;
+      ctx.strokeStyle = 'rgba(9,48,72,.16)';
+      ctx.stroke(R.paths[b]);
+    }
+    for (var c = 0; c < n; c++) {
+      var w2 = Math.max(0.45, R.pw[c]);
+      ctx.lineWidth = w2;
+      ctx.strokeStyle = R.pcolor[c];
+      ctx.stroke(R.paths[c]);
+    }
+    // selected river highlight (gold halo + dashed core), matching the old studio
+    if (App.selectedRiverId) {
+      for (var i = 0; i < feats.length; i++) {
+        var props = feats[i].properties || {};
+        if (props.river_id !== App.selectedRiverId) continue;
+        var coords = (feats[i].geometry && feats[i].geometry.coordinates) || [];
+        if (coords.length < 2) break;
+        ctx.beginPath();
+        for (var k = 0; k < coords.length; k++) {
+          var p = lonLatToScreen(coords[k][0], coords[k][1]);
+          if (k === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = 'rgba(244,214,150,.38)';
+        ctx.lineWidth = 6;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,232,176,.96)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        break;
       }
     }
     ctx.restore();
@@ -534,13 +612,13 @@
     ctx.setTransform(cs.dpr, 0, 0, cs.dpr, 0, 0);
     ctx.clearRect(0, 0, cs.w, cs.h);
     var panel = $('mapPanel');
-    var webglMode = !!(App.layer === 'webgl' && App.glCtrl && window.WebGLTerrain && WebGLTerrain.isSupported());
+    var webglMode = !!(App.layer === 'webgl' && App.glCtrl && webglSupported());
     if (App.layer === 'webgl' && !webglMode) {
-      App.layer = 'terrain';
+      App.realtimeOn = false;
+      App.layer = bakedFallbackLayer(App.viewKey);
       panel.classList.remove('webgl-active');
       syncLayerButtons();
       updateWebglLoop();
-      showToast('WebGL2 不可用，已自动回退到烘焙瓦片 [地形]', true);
     }
     panel.classList.toggle('webgl-active', webglMode);
     if (!webglMode) {
@@ -596,7 +674,7 @@
     ctx.lineWidth = 1;
     ctx.strokeRect(App.view.offX, App.view.offY, s, worldH);
     ctx.restore();
-    if (webglMode) drawGraticule(ctx);
+    if (App.showGraticule) drawGraticule(ctx);
     if (App.showOcean) drawStreamlines(ctx);
     if (App.showRivers) drawRivers(ctx);
     if (App.showHuman) drawHumanVectors(ctx);
@@ -960,16 +1038,57 @@
     if (App.drag && App.drag.type === 'pan') cls = 'cursor-grabbing';
     c.className = cls;
   }
-  function syncLayerButtons() {
-    var all = document.querySelectorAll('#layerButtons button, #layerPill button[data-layer]');
-    for (var i = 0; i < all.length; i++) {
-      all[i].classList.toggle('active', all[i].getAttribute('data-layer') === App.layer);
+  function webglSupported() {
+    return !!(window.WebGLTerrain && WebGLTerrain.isSupported());
+  }
+  function styleIndexForView(vk) {
+    return vk === 'hypso' ? 1 : (vk === 'clay' ? 2 : 0);
+  }
+  function bakedFallbackLayer(vk) {
+    return vk === 'clay' ? 'clay' : 'terrain';
+  }
+  function currentViewKey() {
+    if (App.layer === 'webgl') {
+      var sm = Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0))));
+      return ['sat', 'hypso', 'clay'][sm];
     }
+    if (App.layer === 'climate') return 'climate';
+    if (App.layer === 'terray') return 'terray';
+    if (App.layer === 'clay') return 'clay';
+    if (App.layer === 'terrain') {
+      if (App.viewKey === 'hypso' || App.viewKey === 'clay') return App.viewKey;
+      return 'sat';
+    }
+    return App.viewKey || 'sat';
+  }
+  function defaultFallbackView() {
+    var sm = Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0))));
+    App.viewKey = ['sat', 'hypso', 'clay'][sm];
+    if (webglSupported() && App.realtimeOn) return 'webgl';
+    return bakedFallbackLayer(App.viewKey);
+  }
+  function syncRealtimeToggle() {
+    var rt = $('webglRealtimeToggle');
+    if (!rt) return;
+    var supp = webglSupported();
+    rt.checked = !!(App.realtimeOn && supp);
+    rt.disabled = !supp;
+    var lab = rt.parentNode;
+    if (lab && lab.classList) lab.classList.toggle('disabled', !supp);
+  }
+  function syncLayerButtons() {
+    var vk = currentViewKey();
+    var all = document.querySelectorAll('#layerPill button[data-view]');
+    for (var i = 0; i < all.length; i++) {
+      all[i].classList.toggle('active', all[i].getAttribute('data-view') === vk);
+    }
+    syncRealtimeToggle();
+    if ($('showGraticulePill')) $('showGraticulePill').checked = !!App.showGraticule;
     renderLegend();
   }
   function syncOceanCheckboxes() {
-    $('showOcean').checked = App.showOcean;
-    $('showOceanPill').checked = App.showOcean;
+    if ($('showOcean')) $('showOcean').checked = App.showOcean;
+    if ($('showOceanPill')) $('showOceanPill').checked = App.showOcean;
     renderLegend();
   }
   function syncHumanCheckboxes() {
@@ -1082,8 +1201,8 @@
     App.state = st;
     App.projectName = st.name;
     App.rivers = st.rivers || { type: 'FeatureCollection', features: [] };
-    if (App.layer === 'climate' && !st.has_climate) App.layer = 'terrain';
-    if (App.layer === 'terray' && !st.has_terray_ortho) App.layer = 'terrain';
+    if (App.layer === 'climate' && !st.has_climate) App.layer = defaultFallbackView();
+    if (App.layer === 'terray' && !st.has_terray_ortho) App.layer = defaultFallbackView();
     if (App.selectedRiverId) {
       var found = false;
       var feats = App.rivers.features || [];
@@ -1115,15 +1234,16 @@
     renderWidthPreview();
     renderGallery();
     if (App.layer === 'webgl') {
-      if (!App.glCtrl || !window.WebGLTerrain || !WebGLTerrain.isSupported()) {
-        App.layer = 'terrain';
+      if (!webglSupported() || !ensureWebglController()) {
+        App.realtimeOn = false;
+        App.layer = bakedFallbackLayer(App.viewKey);
         syncLayerButtons();
-        updateWebglLoop();
       } else {
         App.glCtrl.loadState(st);
       }
     }
     updateWebglStatus();
+    updateWebglLoop();
     if (opts.fit) fitView(); else requestRender();
   }
 
@@ -1146,16 +1266,33 @@
     await loadState(name, { fit: true });
   }
   async function loadState(name, opts) {
+    opts = opts || {};
     var st = await api('/api/state?project=' + enc(name));
+    var firstLoad = !App.booted;
+    App.booted = true;
     App.selectedRiverId = null;
     App.streamlines = { type: 'FeatureCollection', features: [] };
-    App.layer = 'terrain';
+    App.humanVectors = { towns: [], roads: [] };
+    App.humanStats = null;
+    if (firstLoad) {
+      // initial view on first page load only: [仿卫星] via WebGL2 when available (baked fallback otherwise)
+      var supp0 = webglSupported();
+      App.viewKey = 'sat';
+      App.realtimeOn = supp0;
+      App.webglParams.styleMode = 0;
+      App.layer = supp0 ? 'webgl' : 'terrain';
+    } else {
+      // project switch: keep the user's current layer + styleMode; gentle fallback only if unavailable
+      if (!webglSupported()) App.realtimeOn = false;
+      if (App.layer === 'webgl' && !webglSupported()) App.layer = bakedFallbackLayer(App.viewKey);
+      if (App.layer === 'webgl') {
+        var smKept = Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0))));
+        App.viewKey = ['sat', 'hypso', 'clay'][smKept];
+      }
+    }
     App.showOcean = false;
     App.showHuman = false;
     App.webglParams.humanOverlay = 0;
-    App.webglParams.styleMode = 0;
-    App.humanVectors = { towns: [], roads: [] };
-    App.humanStats = null;
     hideHover();
     App.tileImgs.clear();
     App.legendCollapsed = false;
@@ -1163,7 +1300,7 @@
     if ($('showHuman')) $('showHuman').checked = false;
     if ($('showHumanPill')) $('showHumanPill').checked = false;
     $('showRivers').checked = App.showRivers;
-    applyState(st, opts || {});
+    applyState(st, opts);
     syncWebglControls();
     renderHumanStatus();
     if (st.has_climate) fetchStreamlines();
@@ -1328,16 +1465,6 @@
       $('macroContrast').value = String(p.macroContrast);
       $('macroContrastVal').textContent = Number(p.macroContrast).toFixed(2) + '×';
     }
-    var sm = Math.max(0, Math.min(2, Math.round(Number(p.styleMode || 0))));
-    if ($('webglStyleButtons')) {
-      var sbs = document.querySelectorAll('#webglStyleButtons button');
-      for (var i = 0; i < sbs.length; i++) {
-        sbs[i].classList.toggle('active', Number(sbs[i].getAttribute('data-style')) === sm);
-      }
-    }
-    if ($('styleModeVal')) {
-      $('styleModeVal').textContent = ['实时卫星', '实时分层设色', '实时白模'][sm];
-    }
   }
   function setWebglParams(patch) {
     if (!patch) return Object.assign({}, App.webglParams);
@@ -1358,7 +1485,7 @@
       renderHumanStatus();
     }
     syncWebglControls();
-    if (App.layer === 'webgl') renderLegend();
+    syncLayerButtons();
     updateWebglStatus();
     requestRender();
     return Object.assign({}, p);
@@ -1368,13 +1495,13 @@
     var meta = $('webglMeta');
     if (!el) return;
     if (!window.WebGLTerrain || !WebGLTerrain.isSupported()) {
-      el.textContent = '当前浏览器不支持 WebGL2：点击 [实时卫星 (WebGL2)] 将提示并自动回退烘焙瓦片。';
+      el.textContent = '当前浏览器不支持 WebGL2：底部胶囊条三套实时风格将静默回退到烘焙瓦片。';
       el.classList.add('warn');
       return;
     }
     var c = App.glCtrl;
     if (!c) {
-      el.textContent = '未启用：点击 [实时卫星 (WebGL2)] 进入实时卫星 / 实时分层设色 / 实时白模着色。';
+      el.textContent = '未启用：底部胶囊条点击 [仿卫星] / [分层设色] / [白模雕山]，或打开 [使用 WebGL2 实时光影] 进入实时着色。';
       el.classList.remove('warn', 'good');
       return;
     }
@@ -1399,7 +1526,7 @@
           ((info.human_stats && info.human_stats.towns) || 0) + ' 座';
       }
     } else {
-      el.textContent = App.layer === 'webgl' ? '准备中…' : '待机（点击 [实时卫星 (WebGL2)] 启用）';
+      el.textContent = App.layer === 'webgl' ? '准备中…' : '待机（打开 [使用 WebGL2 实时光影] 可调回 WebGL2 实时渲染）';
       el.classList.remove('warn', 'good');
     }
   }
@@ -1430,38 +1557,43 @@
       App.webglRaf = 0;
     }
   }
-  function setLayer(layer) {
-    if (!App.state) return;
+  function setLayer(layer, opts) {
+    opts = opts || {};
+    if (!App.state) return false;
     if (layer === 'climate' && !App.state.has_climate) {
-      showToast('尚未生成气候输出：请先点击 [⚡ 重算物理气候与洋流]', true);
-      return;
+      if (!opts.silent) showToast('尚未生成气候输出：请先点击 [⚡ 重算物理气候与洋流]', true);
+      return false;
     }
     if (layer === 'terray' && !App.state.has_terray_ortho) {
-      showToast('尚未回烘 Terray 正射：请打开 [🖼 图册与海报] 导入正射 PNG', true);
-      return;
+      if (!opts.silent) showToast('尚未回烘 Terray 正射：请打开 [🖼 图册与海报] 导入正射 PNG', true);
+      return false;
     }
     if (layer === 'webgl') {
-      if (!window.WebGLTerrain || !WebGLTerrain.isSupported()) {
-        showToast('当前浏览器不支持 WebGL2，已自动回退烘焙瓦片 [地形]', true);
-        if (App.layer === 'webgl') {
-          App.layer = 'terrain';
-          syncLayerButtons();
-          updateWebglLoop();
-          requestRender();
-        }
-        return;
+      if (!webglSupported()) {
+        if (!opts.silent) showToast('当前浏览器不支持 WebGL2，已自动回退烘焙瓦片', true);
+        if (App.layer === 'webgl') App.layer = bakedFallbackLayer(App.viewKey);
+        syncLayerButtons();
+        updateWebglLoop();
+        requestRender();
+        return false;
       }
       if (!ensureWebglController()) {
-        showToast('WebGL2 渲染器初始化失败，已自动回退烘焙瓦片 [地形]', true);
-        if (App.layer === 'webgl') {
-          App.layer = 'terrain';
-          syncLayerButtons();
-          updateWebglLoop();
-          requestRender();
-        }
-        return;
+        if (!opts.silent) showToast('WebGL2 渲染器初始化失败，已自动回退烘焙瓦片', true);
+        if (App.layer === 'webgl') App.layer = bakedFallbackLayer(App.viewKey);
+        syncLayerButtons();
+        updateWebglLoop();
+        requestRender();
+        return false;
       }
       App.glCtrl.loadState(App.state);
+    } else if (layer === 'climate') {
+      App.viewKey = 'climate';
+    } else if (layer === 'terray') {
+      App.viewKey = 'terray';
+    } else if (layer === 'terrain' && !opts.keepViewKey) {
+      if (App.viewKey !== 'sat' && App.viewKey !== 'hypso') App.viewKey = 'hypso';
+    } else if (layer === 'clay' && !opts.keepViewKey) {
+      App.viewKey = 'clay';
     }
     App.layer = layer;
     App.legendCollapsed = false;
@@ -1470,6 +1602,51 @@
     updateWebglStatus();
     updateWebglLoop();
     requestRender();
+    return true;
+  }
+  function selectView(viewKey) {
+    if (!App.state) return;
+    if (viewKey === 'sat' || viewKey === 'hypso' || viewKey === 'clay') {
+      App.viewKey = viewKey;
+      App.webglParams.styleMode = styleIndexForView(viewKey);
+      if (webglSupported()) {
+        // clicking [仿卫星] / [分层设色] / [白模雕山] always turns WebGL2 realtime back on
+        App.realtimeOn = true;
+        syncWebglControls();
+        if (setLayer('webgl')) return;
+        App.realtimeOn = false;
+      } else {
+        App.realtimeOn = false;
+      }
+      // WebGL2 unsupported (or controller failed): silent fallback to baked tiles
+      setLayer(bakedFallbackLayer(viewKey), { silent: true, keepViewKey: true });
+      syncWebglControls();
+      return;
+    }
+    if (viewKey === 'climate' || viewKey === 'terray') {
+      setLayer(viewKey);
+      return;
+    }
+  }
+  function setRealtimeLighting(on) {
+    var supp = webglSupported();
+    App.realtimeOn = !!on && supp;
+    var vk = currentViewKey();
+    var isStyleView = (vk === 'sat' || vk === 'hypso' || vk === 'clay');
+    if (!isStyleView) {
+      syncLayerButtons();
+      return;
+    }
+    if (App.realtimeOn) {
+      if (setLayer('webgl')) return;
+      App.realtimeOn = false;
+    }
+    if (App.layer === 'webgl') {
+      setLayer(bakedFallbackLayer(vk), { silent: true, keepViewKey: true });
+    } else {
+      syncLayerButtons();
+    }
+    updateWebglStatus();
   }
   function setRiverAction(act) {
     if (['free', 'redraw', 'eraser', 'nodes'].indexOf(act) < 0) return;
@@ -2134,22 +2311,19 @@
     document.querySelectorAll('.mode-btn').forEach(function (b) {
       b.addEventListener('click', function () { setMode(b.getAttribute('data-mode')); });
     });
-    document.querySelectorAll('#layerButtons button').forEach(function (b) {
-      b.addEventListener('click', function () { setLayer(b.getAttribute('data-layer')); });
+    document.querySelectorAll('#layerPill button[data-view]').forEach(function (b) {
+      b.addEventListener('click', function () { selectView(b.getAttribute('data-view')); });
     });
-    document.querySelectorAll('#layerPill button[data-layer]').forEach(function (b) {
-      b.addEventListener('click', function () { setLayer(b.getAttribute('data-layer')); });
-    });
-    $('showOcean').addEventListener('change', function () {
-      if (this.checked && !(App.state && App.state.has_climate)) {
-        this.checked = false; showToast('请先重算气候与洋流，再显示 RK2 流线', true); return;
-      }
-      App.showOcean = this.checked;
-      syncOceanCheckboxes();
-      if (App.showOcean && App.state && App.state.has_climate) fetchStreamlines();
-      requestRender();
-    });
-    $('showOceanPill').addEventListener('change', function () {
+    if ($('webglRealtimeToggle')) {
+      $('webglRealtimeToggle').addEventListener('change', function () { setRealtimeLighting(this.checked); });
+    }
+    if ($('showGraticulePill')) {
+      $('showGraticulePill').addEventListener('change', function () {
+        App.showGraticule = this.checked;
+        requestRender();
+      });
+    }
+    if ($('showOceanPill')) $('showOceanPill').addEventListener('change', function () {
       if (this.checked && !(App.state && App.state.has_climate)) {
         this.checked = false; showToast('请先重算气候与洋流，再显示 RK2 流线', true); return;
       }
@@ -2167,15 +2341,6 @@
     }
     if ($('btnHumanGenerate')) {
       $('btnHumanGenerate').addEventListener('click', function () { generateHuman(); });
-    }
-    if ($('webglStyleButtons')) {
-      document.querySelectorAll('#webglStyleButtons button').forEach(function (b) {
-        b.addEventListener('click', function () {
-          var n = parseInt(b.getAttribute('data-style'), 10) || 0;
-          setWebglParams({ styleMode: n });
-          if (App.layer !== 'webgl') setLayer('webgl');
-        });
-      });
     }
 
     $('zoomIn').addEventListener('click', function () {
@@ -2443,6 +2608,9 @@
       setSun: function (az, el) { return setWebglParams({ sunAzimuth: az, sunElev: el }); },
       setHumanOverlay: setHumanOverlay,
       setStyleMode: function (n) { return setWebglParams({ styleMode: n }); },
+      selectView: selectView,
+      setRealtimeLighting: setRealtimeLighting,
+      getViewKey: function () { return currentViewKey(); },
       generateHuman: generateHuman,
       getHuman: function () {
         return { show: App.showHuman, stats: App.humanStats, vectors: App.humanVectors };

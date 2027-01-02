@@ -110,7 +110,7 @@ def main():
         select_project(cfg["terra_project"])
         page.click("#modeBrowse")
         if js("() => window.__geoDebug.getApp().layer") != "terrain":
-            page.click('#layerButtons button[data-layer="terrain"]')
+            page.evaluate("() => window.__geoDebug.setRealtimeLighting(false)")
         page.click("#zoomFit")
         sleep(0.5)
         wait_tiles()

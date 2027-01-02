@@ -489,6 +489,27 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 ver = int(time.time() * 1000)
             qs = "project=" + quote(proj.name) + "&v=" + str(ver)
+            hd_info = WT.height_hd_info(proj)
+            hd_payload = None
+            if hd_info:
+                levels_payload = []
+                for lv in hd_info.get("levels", []):
+                    lv_qs = ("project=" + quote(proj.name) + "&level=" + quote(str(lv["id"])) +
+                             "&v=" + str(lv["mtime_ns"]))
+                    levels_payload.append({
+                        "id": lv["id"],
+                        "url": "/api/webgl/height_hd?" + lv_qs,
+                        "tex_width": int(lv["tex_width"]),
+                        "tex_height": int(lv["tex_height"]),
+                        "height_min_m": float(lv["height_min_m"]),
+                        "height_max_m": float(lv["height_max_m"]),
+                        "height_step_m": float(lv["height_step_m"]),
+                        "source": lv.get("source", ""),
+                    })
+                if levels_payload:
+                    hd_payload = dict(levels_payload[0])
+                    hd_payload["source"] = hd_info.get("source", hd_payload.get("source", ""))
+                    hd_payload["levels"] = levels_payload
             self._send_json({
                 "schema": meta.get("schema"),
                 "width": meta.get("width"), "height": meta.get("height"),
@@ -501,6 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                 "has_climate": meta.get("has_climate"),
                 "climate_fallback": meta.get("climate_fallback"),
                 "height_url": "/api/webgl/height?" + qs,
+                "height_hd": hd_payload,
                 "weights_url": "/api/webgl/weights?" + qs,
                 "human_url": "/api/webgl/human_landuse?" + qs + "&h=" + str(meta.get("human_stamp", "")),
                 "human_stats": meta.get("human_stats") or {},
@@ -517,6 +539,19 @@ class Handler(BaseHTTPRequestHandler):
                 meta = WT.build_project_textures(proj)
             target = meta["height_path"] if path.endswith("/height") else meta["weights_path"]
             self._send_file(target, "image/png")
+            return
+        if path == "/api/webgl/height_hd":
+            proj = self._project_from_q()
+            hd_info = WT.height_hd_info(proj)
+            if not hd_info:
+                raise ApiError("hd height texture not available", 404)
+            want_level = self._q("level", "")
+            target = hd_info
+            for lv in hd_info.get("levels", []):
+                if str(lv.get("id")) == want_level:
+                    target = lv
+                    break
+            self._send_file(target["path"], "image/png")
             return
         if path == "/api/webgl/human_landuse":
             proj = self._project_from_q()

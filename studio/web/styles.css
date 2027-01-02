@@ -83,6 +83,9 @@ select{background:#111b27}
 .style-buttons button{font-size:10.5px;padding:5px 3px;text-align:center}
 .style-buttons button.active{background:rgba(127,227,255,.16);border-color:rgba(127,227,255,.58);color:#c9f3ff}
 .webgl-card{border-color:rgba(127,227,255,.22);background:linear-gradient(180deg,rgba(21,45,58,.55),rgba(19,28,39,.94))}
+.realtime-toggle{margin:2px 0 7px;font-size:11.5px;color:#d9e8f3;font-weight:600}
+.realtime-toggle input{width:14px;height:14px}
+.realtime-toggle.disabled{opacity:.45;cursor:not-allowed}
 .webgl-card .hint.warn{color:#f1c2c2}
 .webgl-card .hint.good{color:#b7e5cb}
 .check-row{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#c3cfdb;margin:5px 0;cursor:pointer;white-space:normal;line-height:1.35}

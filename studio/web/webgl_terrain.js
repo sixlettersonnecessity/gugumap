@@ -48,6 +48,7 @@ uniform vec3 uAlbMean5;
 uniform vec3 uAlbMean6;
 
 uniform vec2 uTexSize;
+uniform vec2 uWeightSize;
 uniform vec2 uCanvasPx;
 uniform float uDpr;
 uniform float uScale;
@@ -92,11 +93,13 @@ vec3 linearToSrgb(vec3 c) {
 }
 
 /* ---------- exact RG8 16-bit height decode ---------- */
-ivec2 wrapTexel(ivec2 p) {
-  ivec2 s = ivec2(uTexSize);
+ivec2 wrapTexelSize(ivec2 p, ivec2 s) {
   p.x = ((p.x % s.x) + s.x) % s.x;
   p.y = clamp(p.y, 0, s.y - 1);
   return p;
+}
+ivec2 wrapTexel(ivec2 p) {
+  return wrapTexelSize(p, ivec2(uTexSize));
 }
 float decodeElev(vec4 d) {
   float q = round(d.r * 255.0) * 256.0 + round(d.g * 255.0);
@@ -122,24 +125,26 @@ vec4 decodeWTap(vec4 d) {
   return vec4(d.r, d.g, d.b, clamp((round(d.a * 255.0) - 1.0) / 254.0, 0.0, 1.0));
 }
 vec4 sampleWeightsBilinear(vec2 uv) {
-  vec2 tc = uv * uTexSize - 0.5;
+  vec2 tc = uv * uWeightSize - 0.5;
   ivec2 i0 = ivec2(floor(tc));
   vec2 f = fract(tc);
-  vec4 a = decodeWTap(texelFetch(uWeights, wrapTexel(i0), 0));
-  vec4 b = decodeWTap(texelFetch(uWeights, wrapTexel(i0 + ivec2(1, 0)), 0));
-  vec4 c = decodeWTap(texelFetch(uWeights, wrapTexel(i0 + ivec2(0, 1)), 0));
-  vec4 d = decodeWTap(texelFetch(uWeights, wrapTexel(i0 + ivec2(1, 1)), 0));
+  ivec2 ws = ivec2(uWeightSize);
+  vec4 a = decodeWTap(texelFetch(uWeights, wrapTexelSize(i0, ws), 0));
+  vec4 b = decodeWTap(texelFetch(uWeights, wrapTexelSize(i0 + ivec2(1, 0), ws), 0));
+  vec4 c = decodeWTap(texelFetch(uWeights, wrapTexelSize(i0 + ivec2(0, 1), ws), 0));
+  vec4 d = decodeWTap(texelFetch(uWeights, wrapTexelSize(i0 + ivec2(1, 1), ws), 0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 /* human land-use mask: R = farmland, G = town (manual bilinear, byte-exact) */
 vec2 sampleHumanBilinear(vec2 uv) {
-  vec2 tc = uv * uTexSize - 0.5;
+  vec2 tc = uv * uWeightSize - 0.5;
   ivec2 i0 = ivec2(floor(tc));
   vec2 f = fract(tc);
-  vec2 a = texelFetch(uHuman, wrapTexel(i0), 0).rg;
-  vec2 b = texelFetch(uHuman, wrapTexel(i0 + ivec2(1, 0)), 0).rg;
-  vec2 c = texelFetch(uHuman, wrapTexel(i0 + ivec2(0, 1)), 0).rg;
-  vec2 d = texelFetch(uHuman, wrapTexel(i0 + ivec2(1, 1)), 0).rg;
+  ivec2 ws = ivec2(uWeightSize);
+  vec2 a = texelFetch(uHuman, wrapTexelSize(i0, ws), 0).rg;
+  vec2 b = texelFetch(uHuman, wrapTexelSize(i0 + ivec2(1, 0), ws), 0).rg;
+  vec2 c = texelFetch(uHuman, wrapTexelSize(i0 + ivec2(0, 1), ws), 0).rg;
+  vec2 d = texelFetch(uHuman, wrapTexelSize(i0 + ivec2(1, 1), ws), 0).rg;
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 float sampleHeightNearest(vec2 uv) {
@@ -262,25 +267,45 @@ vec3 sampleAlbedoAgg(vec3 a, vec3 b, vec3 c, vec3 w, vec3 mean) {
   return clamp(mean + (m - mean) / ws, 0.0, 1.0);
 }
 
-/* ---------- realtime cartographic style palettes (uStyleMode) ---------- */
-/* smooth hypsometric tint ramp: continuous gradients -> no stepped terraces */
-vec3 hypsometricRamp(float elevM, float sea) {
-  float h = elevM - sea;
-  vec3 col = vec3(0.40, 0.57, 0.33);
-  col = mix(col, vec3(0.55, 0.69, 0.38), smoothstep(0.0, 250.0, h));
-  col = mix(col, vec3(0.76, 0.77, 0.47), smoothstep(250.0, 800.0, h));
-  col = mix(col, vec3(0.80, 0.66, 0.42), smoothstep(800.0, 1500.0, h));
-  col = mix(col, vec3(0.65, 0.49, 0.36), smoothstep(1500.0, 2400.0, h));
-  col = mix(col, vec3(0.58, 0.54, 0.52), smoothstep(2400.0, 3300.0, h));
-  col = mix(col, vec3(0.95, 0.96, 0.98), smoothstep(3300.0, 4200.0, h));
-  return col;
+/* ---------- classic European atlas hypsometric palette (uStyleMode = 1) ---------- */
+/* Exact anchor stops from the 16K phys atlas renderer:
+   fresh grass -> apple -> pistachio -> wheat -> warm sand -> terracotta ->
+   rock frost -> ice white. Piecewise-linear in sRGB (never smoky). */
+vec3 hypsoRamp(float h) {
+  h = max(h, 0.0);
+  if (h < 120.0) return mix(vec3(0.4118, 0.6588, 0.3922), vec3(0.5529, 0.7686, 0.4235), h / 120.0);
+  if (h < 280.0) return mix(vec3(0.5529, 0.7686, 0.4235), vec3(0.7176, 0.8118, 0.4824), (h - 120.0) / 160.0);
+  if (h < 550.0) return mix(vec3(0.7176, 0.8118, 0.4824), vec3(0.8549, 0.8392, 0.5569), (h - 280.0) / 270.0);
+  if (h < 1000.0) return mix(vec3(0.8549, 0.8392, 0.5569), vec3(0.8275, 0.7216, 0.4627), (h - 550.0) / 450.0);
+  if (h < 1650.0) return mix(vec3(0.8275, 0.7216, 0.4627), vec3(0.7529, 0.5961, 0.3922), (h - 1000.0) / 650.0);
+  if (h < 2400.0) return mix(vec3(0.7529, 0.5961, 0.3922), vec3(0.6510, 0.4941, 0.3608), (h - 1650.0) / 750.0);
+  if (h < 3200.0) return mix(vec3(0.6510, 0.4941, 0.3608), vec3(0.7686, 0.7961, 0.8392), (h - 2400.0) / 800.0);
+  if (h < 4200.0) return mix(vec3(0.7686, 0.7961, 0.8392), vec3(0.9098, 0.9412, 0.9686), (h - 3200.0) / 1000.0);
+  if (h < 6500.0) return mix(vec3(0.9098, 0.9412, 0.9686), vec3(0.9647, 0.9804, 0.9922), (h - 4200.0) / 2300.0);
+  return vec3(0.9647, 0.9804, 0.9922);
 }
-vec3 bathymetricRamp(float elevM, float sea, bool lake) {
-  float d = max(0.0, sea - elevM);
-  vec3 col = mix(vec3(0.58, 0.79, 0.84), vec3(0.24, 0.52, 0.67), smoothstep(0.0, 900.0, d));
-  col = mix(col, vec3(0.09, 0.22, 0.40), smoothstep(900.0, 3200.0, d));
-  if (lake) col = mix(col, vec3(0.42, 0.72, 0.78), 0.55);
-  return col;
+/* cornflower-blue continental shelf: 0 -> 80 -> 200 m */
+vec3 shelfRamp(float d) {
+  if (d < 80.0) return mix(vec3(0.4157, 0.5098, 0.7686), vec3(0.3608, 0.4471, 0.7137), d / 80.0);
+  if (d < 200.0) return mix(vec3(0.3608, 0.4471, 0.7137), vec3(0.3059, 0.3843, 0.6431), (d - 80.0) / 120.0);
+  return vec3(0.3059, 0.3843, 0.6431);
+}
+/* deep indigo navy: 200 -> 1200 -> 3500 -> 6500 m */
+vec3 deepRamp(float d) {
+  if (d < 1200.0) return mix(vec3(0.1922, 0.2784, 0.5255), vec3(0.1529, 0.2275, 0.4471), (d - 200.0) / 1000.0);
+  if (d < 3500.0) return mix(vec3(0.1529, 0.2275, 0.4471), vec3(0.1176, 0.1725, 0.3647), (d - 1200.0) / 2300.0);
+  if (d < 6500.0) return mix(vec3(0.1176, 0.1725, 0.3647), vec3(0.0863, 0.1216, 0.2824), (d - 3500.0) / 3000.0);
+  return vec3(0.0863, 0.1216, 0.2824);
+}
+/* cool slate-blue shadow tint (never dead black): SLATE #465976 */
+const vec3 HYPSO_SLATE = vec3(0.2745, 0.3490, 0.4627);
+vec3 applyLandShade(vec3 albedo, float litF, float shadowStrength) {
+  vec3 base = albedo * litF;
+  float dark = clamp((0.84 - litF) / 0.20, 0.0, 1.0);
+  float k = shadowStrength * dark;
+  float lum = clamp((albedo.r + albedo.g + albedo.b) * 0.333333, 0.0, 1.0);
+  vec3 slateTint = HYPSO_SLATE * (0.76 + 0.34 * lum);
+  return clamp(base * (1.0 - k) + slateTint * k, 0.0, 1.0);
 }
 
 /* Sample a material (albedo + micro_height) with 3 rotated/offset hex samples.
@@ -320,10 +345,15 @@ void main() {
   float lat = 90.0 - uv.y * 180.0;
   float cosLat = max(0.15, cos(radians(clamp(lat, -89.0, 89.0))));
 
-  /* 3x3 Sobel macro normal from bilinearly-interpolated RG8 metres (smooth, no texel stairs).
-     Smooth map styles widen the footprint to ~0.7 deg so the source DEM's piecewise-bilinear
-     cell creases do not read as hard rectangular facets once micro texture stops masking them. */
-  float normStep = uStyleMode > 0.5 ? 8.0 : 1.0;
+  /* 3x3 Sobel macro normal from bilinearly-interpolated RG8 metres.
+     Hypsometric mode uses a cartographic (not astronomical) vertical exaggeration and an
+     adaptive footprint tied to the real screen texel density: 1 texel when zoomed in,
+     a few texels at full-world view so ridges stay crisp without shimmering. */
+  float texelsPerPx = uTexSize.x / max(1.0, uScale * uDpr);
+  float normStep = uStyleMode > 1.5 ? 8.0 : 1.0;
+  if (uStyleMode > 0.5 && uStyleMode < 1.5) {
+    normStep = clamp(floor(texelsPerPx * 0.35), 1.0, 6.0);
+  }
   float dUx = normStep / uTexSize.x;
   float dUy = normStep / uTexSize.y;
   float hL0 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y - dUy)).x;
@@ -340,11 +370,18 @@ void main() {
   float dyM = (180.0 / uTexSize.y) * 111320.0;
   float gx = sobelX / (8.0 * dxM * normStep);
   float gy = sobelY / (8.0 * dyM * normStep);
-  float macroExag = 132.0 * uRelief * uMacroContrast;
+  float macroExag;
+  if (uStyleMode > 0.5 && uStyleMode < 1.5) {
+    /* classic atlas relief_exag ~= 12 at the default 1.4x relief slider */
+    macroExag = 12.2 * uRelief * uMacroContrast;
+  } else {
+    macroExag = 132.0 * uRelief * uMacroContrast;
+  }
   vec3 macroN = normalize(vec3(-gx * macroExag, -gy * macroExag, 1.0));
   /* multi-radius valley AO: concave valleys darker, ridge crests lifted */
-  float hRingA = ringAvgHeight(uv, 3.0);
-  float hRingB = ringAvgHeight(uv, 9.0);
+  float aoResK = max(0.25, uTexSize.x / 4096.0);
+  float hRingA = ringAvgHeight(uv, 3.0 * aoResK);
+  float hRingB = ringAvgHeight(uv, 9.0 * aoResK);
   float valleyDepth = max(0.0, hRingA - elevM) * 0.58 + max(0.0, hRingB - elevM) * 0.42;
   float ridgeLift = max(0.0, elevM - hRingA) * 0.62 + max(0.0, elevM - hRingB) * 0.38;
   float macroAO = 1.0 - (valleyDepth / (valleyDepth + 900.0)) * 0.46 * (0.70 + 0.30 * uMacroContrast)
@@ -486,6 +523,95 @@ void main() {
   float styleWarmAmt = 0.30;
   float styleHaze = 0.12;
   float styleSpec = 0.06;
+  if (uStyleMode > 0.5 && uStyleMode < 1.5) {
+    /* ================= 实时分层设色 (classic atlas hypsometric) =================
+       Works in sRGB straight from the 16K-derived height field: crisp 1px coastline
+       and -200 m shelf contour, hard cornflower shelf step, cool slate-blue hillshade. */
+    /* exact 1-pixel neighbour probes: coastline / -200 m contour are only drawn
+       where elevation actually straddles the threshold (no false blue speckles on
+       5 m inland plateaus next to steep slopes). */
+    vec2 pxUv = vec2(1.0 / max(1.0, uScale * uDpr),
+                     1.0 / max(1.0, uScale * uAspect * uDpr));
+    float hL = sampleHeightBilinear(uv - vec2(pxUv.x, 0.0)).x;
+    float hR = sampleHeightBilinear(uv + vec2(pxUv.x, 0.0)).x;
+    float hU = sampleHeightBilinear(uv + vec2(0.0, pxUv.y)).x;
+    float hD = sampleHeightBilinear(uv - vec2(0.0, pxUv.y)).x;
+    float minN = min(min(hL, hR), min(hU, hD));
+    float maxN = max(max(hL, hR), max(hU, hD));
+    float gradPx = max(0.02, 0.5 * length(vec2(hR - hL, hU - hD)));
+    float cross0 = (minN <= uSea && maxN >= uSea) ? 1.0 : 0.0;
+    float dPx0 = abs(elevM - uSea) / gradPx;
+    float hypLandF = elevM > uSea ? 1.0 : 0.0;
+    if (cross0 > 0.5) {
+      hypLandF = clamp((elevM - uSea) / gradPx + 0.5, 0.0, 1.0);
+    }
+    float line0 = (1.0 - smoothstep(0.0, 0.60, dPx0)) * cross0;
+    float depth = clamp(uSea - elevM, 0.0, 6500.0);
+    float dL = clamp(uSea - hL, 0.0, 6500.0);
+    float dR = clamp(uSea - hR, 0.0, 6500.0);
+    float dU = clamp(uSea - hU, 0.0, 6500.0);
+    float dD = clamp(uSea - hD, 0.0, 6500.0);
+    float minD = min(min(dL, dR), min(dU, dD));
+    float maxD = max(max(dL, dR), max(dU, dD));
+    float gradDpx = max(0.02, 0.5 * length(vec2(dR - dL, dU - dD)));
+    float cross200 = (minD <= 200.0 && maxD >= 200.0) ? 1.0 : 0.0;
+    float line200 = (1.0 - smoothstep(0.0, 0.60, abs(depth - 200.0) / gradDpx)) *
+                    cross200 * step(0.0, depth);
+    float isLakeF = step(0.25, maskB) * step(maskB, 0.75);
+
+    /* sun + two cool fills + sky dome, normalised so flat ground = 1.0 */
+    float azR = radians(uSunAz);
+    float elR = radians(clamp(uSunEl, 5.0, 80.0));
+    vec3 Lm = vec3(sin(azR) * cos(elR), -cos(azR) * cos(elR), sin(elR));
+    float elFill = radians(clamp(uSunEl - 6.0, 8.0, 76.0));
+    float azF1 = radians(uSunAz - 30.0);
+    float azF2 = radians(uSunAz + 30.0);
+    vec3 Lf1 = vec3(sin(azF1) * cos(elFill), -cos(azF1) * cos(elFill), sin(elFill));
+    vec3 Lf2 = vec3(sin(azF2) * cos(elFill), -cos(azF2) * cos(elFill), sin(elFill));
+    float sunMain = clamp(dot(macroN, Lm), 0.0, 1.0) / max(sin(elR), 0.18);
+    float sunFill = 0.5 * (clamp(dot(macroN, Lf1), 0.0, 1.0) + clamp(dot(macroN, Lf2), 0.0, 1.0)) / max(sin(elFill), 0.18);
+    float skyD = 0.5 + 0.5 * macroN.z;
+    float illum = clamp(0.78 * sunMain + 0.10 * sunFill + 0.12 * skyD, 0.0, 2.4);
+    float curv = elevM - ringAvgHeight(uv, 1.0 * aoResK);
+    illum *= 1.0 + clamp(curv / 2600.0, -0.10, 0.10);
+
+    float aoF = clamp(0.78 + 0.22 * clamp((macroAO - 0.5) * 2.0, 0.0, 1.0), 0.78, 1.0);
+    float lit = clamp(0.62 + 0.38 * clamp(illum, 0.0, 1.75), 0.55, 1.24) * aoF;
+    float litH = clamp(0.80 + 0.22 * clamp(illum, 0.0, 1.55), 0.74, 1.16) *
+                 (0.88 + 0.12 * lit / 0.85);
+    litH = clamp(litH, 0.70, 1.18);
+
+    vec3 hypLandBase = hypsoRamp(elevM - uSea);
+    if (uHumanOverlay > 0.001) {
+      float humanMix = clamp((wFarm + wTown) * 0.55, 0.0, 0.55);
+      hypLandBase = mix(hypLandBase, landSrgb, humanMix);
+    }
+    vec3 landCol = applyLandShade(hypLandBase, litH, 0.24);
+
+    /* layered indigo ocean + hard -200 m shelf step + subtle seafloor shade */
+    vec3 shelf = shelfRamp(depth);
+    vec3 deep = deepRamp(depth);
+    float tDeep = smoothstep(186.0, 216.0, depth);
+    vec3 oceanCol = mix(shelf, deep, tDeep);
+    vec3 oceanN = normalize(vec3(-gx * 1.4, -gy * 1.4, 1.0));
+    float oL1 = clamp(dot(oceanN, normalize(vec3(-0.5, -0.5, 0.7071))), 0.0, 1.0);
+    float oL2 = clamp(dot(oceanN, normalize(vec3(-0.7880, 0.0, 0.6157))), 0.0, 1.0);
+    float oL3 = clamp(dot(oceanN, normalize(vec3(0.0, -0.7880, 0.6157))), 0.0, 1.0);
+    float shadeO = (1.0 * oL1 + 0.35 * oL2 + 0.35 * oL3) / 1.70;
+    oceanCol *= 0.885 + 0.19 * clamp(shadeO, 0.0, 1.0);
+    oceanCol = mix(oceanCol, vec3(0.1020, 0.1686, 0.3137), 0.55 * line200);
+
+    vec3 hypCol = mix(oceanCol, landCol, hypLandF);
+    /* crisp 1px 0 m coastline */
+    hypCol = mix(hypCol, vec3(0.1333, 0.1961, 0.3137), 0.58 * line0);
+    /* inland lakes: deep teal with cool shading (applied after coast like the atlas) */
+    vec3 lakeCol = mix(vec3(0.1333, 0.3961, 0.4353), vec3(0.0549, 0.2157, 0.2667), 0.55);
+    lakeCol *= clamp(0.93 + 0.10 * clamp(illum, 0.0, 1.4), 0.88, 1.08);
+    hypCol = mix(hypCol, lakeCol, isLakeF);
+
+    outColor = vec4(clamp(hypCol, 0.0, 1.0), 1.0);
+    return;
+  }
   if (uStyleMode > 1.5) {
     /* 白模雕山: warm plaster land + deep slate sea, sculpted by the 16-bit relief */
     float peakLift = smoothstep(uSea, uSea + 3800.0, elevM);
@@ -499,17 +625,6 @@ void main() {
     styleWarmAmt = 0.0;
     styleHaze = 0.08;
     styleSpec = 0.015;
-  } else if (uStyleMode > 0.5) {
-    /* 实时分层设色: continuous hypsometric/bathymetric ramp + optional human hint */
-    vec3 hypLand = hypsometricRamp(elevM, uSea);
-    float humanMix = clamp((wFarm + wTown) * 0.55, 0.0, 0.55);
-    hypLand = mix(hypLand, landSrgb, humanMix);
-    styleSrgb = mix(bathymetricRamp(elevM, uSea, isLake), hypLand, landF);
-    microStrength = 0.14 * uRelief;
-    styleMacroVar = 0.022;
-    styleWarmAmt = 0.0;
-    styleHaze = 0.06;
-    styleSpec = 0.025;
   }
   /* macro/micro normal decoupling: restrain micro-normal at close zoom so macro slope shade leads */
   vec3 N = normalize(vec3(macroN.x - microGrad.x * microStrength * landF,
@@ -696,7 +811,7 @@ void main() {
     var uniformNames = [
       'uHeight', 'uWeights', 'uHuman', 'uAlbedo', 'uMicro',
       'uAlbMean0', 'uAlbMean1', 'uAlbMean2', 'uAlbMean3', 'uAlbMean4', 'uAlbMean5', 'uAlbMean6',
-      'uTexSize', 'uCanvasPx', 'uDpr', 'uScale', 'uOffX', 'uOffY', 'uAspect',
+      'uTexSize', 'uWeightSize', 'uCanvasPx', 'uDpr', 'uScale', 'uOffX', 'uOffY', 'uAspect',
       'uElevMin', 'uElevMax', 'uSea', 'uSunAz', 'uSunEl', 'uRelief', 'uTileDensity', 'uMatSize',
       'uShadowStrength', 'uMacroContrast', 'uHumanOverlay', 'uStyleMode'
     ];
@@ -738,6 +853,13 @@ void main() {
       lastError: null,
       matSize: 512,
       styleMode: 0,
+      weightW: 512,
+      weightH: 512,
+      heightMinM: 0,
+      heightMaxM: 1,
+      usedHD: false,
+      hdId: '',
+      failedHD: null,
       state: null,
       onUpdate: null,
       onError: null,
@@ -793,8 +915,27 @@ void main() {
           if (!mm) throw new Error('缺少微材质：' + MATERIAL_IDS[m]);
           matList.push(mm);
         }
+        var maxTex = 0;
+        try { maxTex = ctrl.gl.getParameter(ctrl.gl.MAX_TEXTURE_SIZE) || 0; } catch (e0) { maxTex = 0; }
+        var hd = man.height_hd || null;
+        var hdLevels = [];
+        if (hd && hd.levels && hd.levels.length) hdLevels = hd.levels;
+        else if (hd && hd.url) hdLevels = [hd];
+        var hdPick = null;
+        var hdPickKey = '';
+        for (var hl = 0; hl < hdLevels.length; hl++) {
+          var lv = hdLevels[hl];
+          if (!lv || !lv.url) continue;
+          var lvKey = String(lv.id || (lv.tex_width + 'x' + lv.tex_height));
+          if (ctrl.failedHD && ctrl.failedHD[lvKey]) continue;
+          if (lv.tex_width <= maxTex && lv.tex_height <= maxTex) {
+            hdPick = lv; hdPickKey = lvKey; break;
+          }
+        }
+        var useHD = !!hdPick;
+        var heightUrl = useHD ? hdPick.url : man.height_url;
         var jobs = [
-          fetchBitmap(man.height_url),
+          fetchBitmap(heightUrl),
           fetchBitmap(man.weights_url),
           fetchBitmap(man.human_url)
         ];
@@ -837,8 +978,14 @@ void main() {
             }
             ctrl.manifest = man;
             ctrl.matSize = matSz;
-            ctrl.width = imgs[0].width || man.tex_width;
-            ctrl.height = imgs[0].height || man.tex_height;
+            ctrl.width = imgs[0].width || (useHD ? hdPick.tex_width : man.tex_width);
+            ctrl.height = imgs[0].height || (useHD ? hdPick.tex_height : man.tex_height);
+            ctrl.weightW = man.tex_width || ctrl.width;
+            ctrl.weightH = man.tex_height || ctrl.height;
+            ctrl.heightMinM = useHD ? hdPick.height_min_m : man.height_min_m;
+            ctrl.heightMaxM = useHD ? hdPick.height_max_m : man.height_max_m;
+            ctrl.usedHD = !!useHD;
+            ctrl.hdId = useHD ? hdPickKey : '';
             ctrl.key = key;
             ctrl.pendingKey = key;
             ctrl.ready = true;
@@ -846,6 +993,14 @@ void main() {
             ctrl.error = null;
             if (ctrl.onUpdate) ctrl.onUpdate(ctrl);
           } catch (err) {
+            if (useHD) {
+              if (!ctrl.failedHD) ctrl.failedHD = {};
+              ctrl.failedHD[hdPickKey] = true;
+              ctrl.pendingKey = null;
+              ctrl.key = null;
+              ctrl.loadState(state);
+              return;
+            }
             ctrl.loading = false;
             ctrl.ready = false;
             ctrl.error = String(err && err.message || err);
@@ -887,14 +1042,15 @@ void main() {
       g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D_ARRAY, textures.albedoArr);
       g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D_ARRAY, textures.microArr);
       g.uniform2f(u.uTexSize, ctrl.width, ctrl.height);
+      g.uniform2f(u.uWeightSize, ctrl.weightW, ctrl.weightH);
       g.uniform2f(u.uCanvasPx, g.drawingBufferWidth, g.drawingBufferHeight);
       g.uniform1f(u.uDpr, g.drawingBufferWidth / Math.max(1, ctrl.cssW));
       g.uniform1f(u.uScale, view.scale);
       g.uniform1f(u.uOffX, view.offX);
       g.uniform1f(u.uOffY, view.offY);
       g.uniform1f(u.uAspect, view.worldAspect);
-      g.uniform1f(u.uElevMin, ctrl.manifest.height_min_m);
-      g.uniform1f(u.uElevMax, ctrl.manifest.height_max_m);
+      g.uniform1f(u.uElevMin, ctrl.heightMinM !== undefined ? ctrl.heightMinM : ctrl.manifest.height_min_m);
+      g.uniform1f(u.uElevMax, ctrl.heightMaxM !== undefined ? ctrl.heightMaxM : ctrl.manifest.height_max_m);
       g.uniform1f(u.uSea, ctrl.manifest.sea_level_m);
       g.uniform1f(u.uSunAz, params.sunAzimuth);
       g.uniform1f(u.uSunEl, params.sunElev);
@@ -933,8 +1089,13 @@ void main() {
         frames: ctrl.frames,
         texture_width: ctrl.width,
         texture_height: ctrl.height,
-        height_min_m: man.height_min_m,
-        height_max_m: man.height_max_m,
+        weight_tex_width: ctrl.weightW,
+        weight_tex_height: ctrl.weightH,
+        height_min_m: ctrl.heightMinM !== undefined ? ctrl.heightMinM : man.height_min_m,
+        height_max_m: ctrl.heightMaxM !== undefined ? ctrl.heightMaxM : man.height_max_m,
+        height_hd_available: !!(man.height_hd && man.height_hd.url),
+        height_hd_in_use: !!ctrl.usedHD,
+        height_hd_level: ctrl.hdId || '',
         height_step_m: man.height_step_m,
         max_roundtrip_error_m: man.max_roundtrip_error_m,
         has_climate: man.has_climate,
