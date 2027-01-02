@@ -38,7 +38,24 @@ const N = W * H;
 const outDir = path.resolve(args.out || path.join(projectDir, 'climate_output'));
 fs.mkdirSync(outDir, { recursive: true });
 const progressPath = args.progress || process.env.GEO_EDITOR_PROGRESS || '';
+// Test knobs (studio-side Mock only): simulate a slow physics engine, a fast
+// --explain answer, or an engine that cannot answer inside the probe budget.
+const MOCK_STEP_MS = Number(process.env.GEO_EDITOR_MOCK_STEP_MS || 0);
+const MOCK_EXPLAIN_DELAY_MS = Number(process.env.GEO_EDITOR_MOCK_EXPLAIN_DELAY_MS || 0);
+const MOCK_EXPLAIN_MODE = String(process.env.GEO_EDITOR_MOCK_EXPLAIN_MODE || 'fast');
+function mockSleep(ms) {
+  if (!(ms > 0)) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch (e) {
+    const until = Date.now() + ms;
+    while (Date.now() < until) { /* spin fallback */ }
+  }
+}
 function progress(stage, pct, message) {
+  // stdout progress line - studio parses "PROGRESS xx%" to drive its bar
+  console.log('PROGRESS ' + Math.round(pct) + '%');
+  mockSleep(MOCK_STEP_MS);
   if (!progressPath) return;
   try {
     fs.appendFileSync(progressPath, JSON.stringify({ stage, percent: pct, message: message || '', ts: Date.now() }) + '\n');
@@ -418,6 +435,16 @@ const meta = {
 if (args.explain) {
   const parts = String(args.explain).split(',');
   const qlon = Number(parts[0]), qlat = Number(parts[1]);
+  if (MOCK_EXPLAIN_MODE === 'timeout') mockSleep(MOCK_EXPLAIN_DELAY_MS || 7000);
+  if (MOCK_EXPLAIN_MODE === 'unsupported') {
+    // an engine that ignores --explain: only a run summary comes back
+    console.log(JSON.stringify({
+      ok: true, out: outDir, grid: { width: W, height: H },
+      elapsed_ms: Date.now() - T0, monsoonConverged: true, radConverged: true,
+      rivers: (rivers.features || []).length, meta: meta
+    }));
+    process.exit(0);
+  }
   const result = explainPoint(qlon, qlat);
   console.log(JSON.stringify(result));
   process.exit(0);
@@ -436,6 +463,25 @@ writeBin('upwelling.bin', upwelling);
 writeBin('salinity_psu.bin', salinity);
 writeBin('soil_moisture.bin', soilOut);
 writeBin('cloud_cover.bin', cloudOut);
+
+// optional Contract extension: snow water equivalent (12 monthly layers).
+// Ocean cells stay unknown (NaN); land cells accumulate a degree-day melt.
+const sweOut = new Float32Array(12 * N);
+for (let i = 0; i < N; i++) {
+  if (!pureLand[i]) {
+    for (let m = 0; m < 12; m++) sweOut[m * N + i] = NaN;
+    continue;
+  }
+  let acc = 0;
+  for (let m = 0; m < 12; m++) {
+    const tv = tempOut[m * N + i], pv = precipOut[m * N + i];
+    const snowFrac = Math.max(0, Math.min(1, (2 - tv) / 6));
+    acc += Math.max(0, pv) * snowFrac * 0.1;
+    acc = Math.max(0, acc - Math.max(0, tv) * 2.0);
+    sweOut[m * N + i] = acc;
+  }
+}
+writeBin('snow_water_equivalent_mm.bin', sweOut);
 
 meta.elapsed_ms = Date.now() - T0;
 atomicWrite(path.join(outDir, 'climate_meta.json'), JSON.stringify(meta, null, 2) + '\n');

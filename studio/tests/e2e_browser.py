@@ -791,6 +791,12 @@ def run(args):
 
             # ---------------- explain / hover soil moisture + override ----------------
             ex = api_get(base, "/api/explain?project=%s&lon=%.2f&lat=%.2f" % (qproj, land_lon, land_lat))
+            # local-first: studio answers in milliseconds, the engine text is
+            # attached by a background fetch under its own 5 s budget
+            ex_deadline = time.time() + 45
+            while ex.get("explain_source") != "uuz-explain" and time.time() < ex_deadline:
+                time.sleep(0.4)
+                ex = api_get(base, "/api/explain?project=%s&lon=%.2f&lat=%.2f" % (qproj, land_lon, land_lat))
             check("explain 返回中文气候名/年均温/年降水/土壤湿度",
                   bool(ex.get("is_land")) and bool(ex.get("climate_name"))
                   and ex.get("annual_temp_c") is not None and ex.get("annual_precip_mm") is not None
@@ -806,6 +812,12 @@ def run(args):
             tip_visible = js("() => getComputedStyle(document.getElementById('hoverTip')).display !== 'none'")
             tip_text = page.locator("#hoverTip").inner_text()
             probe_text = page.locator("#probeContent").inner_text()
+            # the engine text may arrive asynchronously (background 5 s fetch)
+            tip_deadline = time.time() + 45
+            while "uuz-explain" not in tip_text and time.time() < tip_deadline:
+                time.sleep(0.4)
+                tip_text = page.locator("#hoverTip").inner_text()
+                probe_text = page.locator("#probeContent").inner_text()
             check("悬停 tooltip 可见", tip_visible is True, hov)
             check("悬停 tooltip 含气候中文名/年均温/年降水/土壤湿度",
                   ex["climate_name"] in tip_text and "年均温" in tip_text and "年降水" in tip_text
@@ -819,6 +831,21 @@ def run(args):
                   bool(hd) and hd["source"] == "uuz-explain" and hd["name"] == ex["climate_name"]
                   and hd["soil"] is not None and "E2E龙脊暖谷" in str(hd["note"] or ""), hd)
             check("explain 悬停调用计数增加", counts()["explainCalls"] >= 1, counts()["explainCalls"])
+            check("探查卡显示同一坐标采样口径对照（本地降尺度 vs 引擎粗网格）",
+                  ("口径对照" in probe_text) and (str(ex.get("uuz_annual_precip_mm")) in probe_text),
+                  {"uuz_annual_precip_mm": ex.get("uuz_annual_precip_mm"),
+                   "annual_precip_mm": ex.get("annual_precip_mm"),
+                   "caliber_note": ex.get("caliber_note")})
+            check("探查卡显示积雪水当量（可选 Contract 字段）",
+                  ("积雪水当量" in probe_text) and (ex.get("snow_water_equivalent_mm") is not None),
+                  ex.get("snow_water_equivalent_mm"))
+            # the engine quote lives inside the collapsed "成因详述" fold
+            js("() => { const d = document.querySelector('#probeContent details.probe-fold'); if (d) d.open = true; }")
+            time.sleep(0.3)
+            probe_text = page.locator("#probeContent").inner_text()
+            check("探查卡显示引擎原文引用并标注口径", ("引擎原文" in probe_text), probe_text[:200])
+            check("重算进度面板提供取消按钮",
+                  js("() => !!document.getElementById('btnCancelRecompute')") is True)
 
             # ---------------- gallery modal + regenerate ----------------
             page.click("#btnGallery")

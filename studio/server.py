@@ -179,6 +179,7 @@ def _job_snapshot(job_id):
         if not job:
             return None
         snap = dict(job)
+    snap.pop("proc", None)
     snap["logs"] = (snap.get("logs") or [])[-30:]
     return snap
 
@@ -195,6 +196,7 @@ def start_climate_job(proj):
         "error": None,
         "result": None,
         "engine_cmd": None,
+        "cancel_requested": False,
         "started_at": time.time(),
         "finished_at": None,
     }
@@ -222,6 +224,33 @@ def _update_job(job_id, **kw):
                 job[k] = v
 
 
+def _job_cancel_requested(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        return bool(job and job.get("cancel_requested"))
+
+
+def cancel_climate_job(job_id):
+    """Stop a running recompute job: kill the engine process, keep the UI alive."""
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            return None
+        if job.get("status") in ("done", "error", "cancelled"):
+            return job
+        job["cancel_requested"] = True
+        job["status"] = "cancelling"
+        job["stage"] = "正在取消…"
+        proc = job.get("proc")
+    if proc is not None:
+        try:
+            if proc.poll() is None:
+                proc.kill()
+        except Exception:
+            pass
+    return job
+
+
 def _climate_worker(proj, job_id):
     progress_log = proj.path / "cache" / f"progress_{job_id}.log"
     try:
@@ -234,15 +263,39 @@ def _climate_worker(proj, job_id):
             pass
         _update_job(job_id, stage="调用 engine_cli.js 物理引擎", percent=12,
                     log="node engine_cli.js --project ... --out .../climate_output")
-        proc, cmd = RT.run_engine(proj, progress_log)
+        def _on_progress(pct, line):
+            """Engine stdout progress: "PROGRESS 42%" or a JSON progress record."""
+            stage = "物理计算中"
+            msg = ""
+            s = (line or "").strip()
+            if s.startswith("{"):
+                try:
+                    rec = json.loads(s)
+                    stage = str(rec.get("stage") or stage)
+                    msg = str(rec.get("message") or "")
+                except Exception:
+                    pass
+            job_pct = 12 + min(60, int(float(pct) * 0.60))
+            _update_job(job_id, stage=stage, percent=max(12, min(72, job_pct)))
+            if msg:
+                _update_job(job_id, log=stage + " · " + msg)
+
+        proc, cmd = RT.run_engine(proj, progress_log, on_progress=_on_progress)
         _update_job(job_id, engine_cmd=" ".join(cmd))
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job is not None:
+                job["proc"] = proc
         t0 = time.time()
         last_pos = 0
         while proc.poll() is None:
             time.sleep(0.08)
-            if time.time() - t0 > 240:
+            if _job_cancel_requested(job_id):
                 proc.kill()
-                raise RuntimeError("engine_cli timeout (>240s)")
+                break
+            if time.time() - t0 > RT.ENGINE_TIMEOUT_S:
+                proc.kill()
+                raise RuntimeError("engine_cli timeout (>%ds)" % int(RT.ENGINE_TIMEOUT_S))
             try:
                 if progress_log.exists():
                     with open(progress_log, "r", encoding="utf-8", errors="replace") as f:
@@ -265,7 +318,11 @@ def _climate_worker(proj, job_id):
                             _update_job(job_id, log=stage + " · " + msg)
             except Exception:
                 pass
-        stdout, stderr = proc.communicate()
+        stdout, stderr = RT.engine_output(proc)
+        if _job_cancel_requested(job_id):
+            _update_job(job_id, status="cancelled", stage="已取消重算",
+                        log="用户取消重算，引擎进程已终止", finished_at=time.time())
+            return
         if proc.returncode != 0:
             raise RuntimeError(f"engine_cli.js failed rc={proc.returncode}: {(stderr or '')[-1000:]}")
         _update_job(job_id, stage="校验 Contract v1.0 输出与海陆隔离约束", percent=76,
@@ -317,6 +374,10 @@ def _climate_worker(proj, job_id):
         _update_job(job_id, status="error", stage="失败", error=str(exc),
                     log=tb[-1500:], finished_at=time.time())
     finally:
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job is not None:
+                job.pop("proc", None)
         try:
             progress_log.unlink()
         except OSError:
@@ -616,13 +677,23 @@ class Handler(BaseHTTPRequestHandler):
             if cached is not None:
                 self._send_json(cached)
                 return
+            # Local first: studio reads climate_output/*.bin itself (millisecond
+            # level). The engine explanation is attached only when the engine can
+            # answer inside its own short budget; a pending fetch is picked up by
+            # the next request, so a probe never blocks and never triggers a
+            # full recompute.
             payload = None
+            pending = False
             if proj.has_climate_output():
-                payload = RT.run_explain(proj, lon, lat)
+                payload = RT.explain_cache_get(proj, lon, lat)
+                if payload is None:
+                    pending = RT.start_explain_prefetch(proj, lon, lat)
             result = C.explain_point(proj, lon, lat, payload)
-            proj._explain_cache[key] = result
-            if len(proj._explain_cache) > 300:
-                proj._explain_cache.clear()
+            result["explain_pending"] = bool(pending)
+            if not pending:
+                proj._explain_cache[key] = result
+                if len(proj._explain_cache) > 300:
+                    proj._explain_cache.clear()
             self._send_json(result)
             return
         if path == "/api/climate/job":
@@ -856,6 +927,17 @@ class Handler(BaseHTTPRequestHandler):
                              "source_width": src_w, "source_height": src_h,
                              "rivers": len(rivers.get("features", [])),
                              "state": build_state(proj)})
+            return
+
+        if path == "/api/climate/job/cancel":
+            job_id = str(body.get("id") or body.get("job_id") or "")
+            if not job_id:
+                raise ApiError("id required")
+            job = cancel_climate_job(job_id)
+            if not job:
+                raise ApiError("job not found", 404)
+            self._send_json({"ok": True, "job_id": job_id,
+                             "status": job.get("status")})
             return
 
         # project required for remaining endpoints

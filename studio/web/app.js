@@ -17,6 +17,7 @@
     prefsHydrating: false,
     prefsReady: false,
     recomputeBusy: false,
+    jobId: null,
     spacePan: false,
     suppressMapClick: false,
     history: { stack: [], redo: [], busy: false },
@@ -1797,6 +1798,52 @@
     clearTimeout(App.hoverTimer);
     App.hoverTimer = setTimeout(function () { doHover(x, y); }, 120);
   }
+  var probeUpgradeBusy = false;
+  var probeUpgradeSeq = 0;
+  function probeUrl(lon, lat) {
+    return '/api/explain?project=' + enc(App.state.name) +
+      '&lon=' + Number(lon).toFixed(2) + '&lat=' + Number(lat).toFixed(2);
+  }
+  async function requestProbe(lon, lat, target) {
+    // The studio answers from climate_output/*.bin in milliseconds. The engine
+    // explanation is fetched in the background under its own short budget and
+    // only attached when it arrives - a probe never blocks the UI.
+    var url = probeUrl(lon, lat);
+    var data = await api(url);
+    if (data && data.explain_pending && !probeUpgradeBusy) {
+      probeUpgradeBusy = true;
+      var seq = ++probeUpgradeSeq;
+      var attempt = 0;
+      var tryUpgrade = function () {
+        api(url).then(function (d2) {
+          if (seq !== probeUpgradeSeq) return;
+          if (d2 && d2.explain_source === 'uuz-explain') {
+            if (target === 'pin') {
+              if (!App.probe || !App.probe.pinned ||
+                  Math.abs(Number(App.probe.lon) - Number(lon)) > 0.02) return;
+              App.probe = { pinned: true, data: d2, lon: Number(lon), lat: Number(lat) };
+              App.hover = { active: true, lon: Number(lon), lat: Number(lat), data: d2,
+                            x: App.pointer.x, y: App.pointer.y };
+            } else {
+              if (!App.hover || !App.hover.active ||
+                  Math.abs(Number(App.hover.lon) - Number(lon)) > 0.02) return;
+              App.hover = { active: true, lon: Number(lon), lat: Number(lat), data: d2,
+                            x: App.hover.x, y: App.hover.y };
+            }
+            renderHover();
+            if (App.probe.pinned) renderClimograph(App.probe.data);
+            return;
+          }
+          if (attempt < 8) {
+            attempt++;
+            setTimeout(tryUpgrade, 800);
+          }
+        }).catch(function () {});
+      };
+      setTimeout(tryUpgrade, 600);
+    }
+    return data;
+  }
   async function doHover(x, y) {
     if (!App.state || App.drag) return;
     if (!insideWorld(x, y)) { hideHover(); return; }
@@ -1805,7 +1852,7 @@
     var lat = clampLat(ll.lat);
     App.debug.explainCalls++;
     try {
-      var data = await api('/api/explain?project=' + enc(App.state.name) + '&lon=' + lon.toFixed(2) + '&lat=' + lat.toFixed(2));
+      var data = await requestProbe(lon, lat, 'hover');
       if (!App.pointer.inside || App.drag) return;
       App.hover = { active: true, lon: lon, lat: lat, data: data, x: x, y: y };
       renderHover();
@@ -1841,18 +1888,29 @@
     tip.style.display = 'block';
     // right probe card
     $('probeCoords').textContent = fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°';
+    var sweRow = (d.snow_water_equivalent_mm !== null && d.snow_water_equivalent_mm !== undefined)
+      ? '<div class="k">积雪水当量</div><div class="v"><b>' + fmt(d.snow_water_equivalent_mm, 1) + ' mm</b>' +
+        (d.snow_water_equivalent_note ? ' <span class="probe-caliber">' + esc(d.snow_water_equivalent_note) + '</span>' : '') + '</div>'
+      : '';
+    var calibRow = d.caliber_note
+      ? '<div class="k">口径对照</div><div class="v probe-caliber-v">' + esc(d.caliber_note) + '</div>'
+      : '';
     var probe = '<div class="probe-grid">' +
       '<div class="k">地表 / 海拔</div><div class="v">' + esc(d.surface) + ' · <b>' + fmt(d.elevation_m, 0) + ' m</b></div>' +
-      '<div class="k">年均温 / 年降水</div><div class="v">' + fmt(d.annual_temp_c, 2) + '°C / ' + fmt(d.annual_precip_mm, 0) + ' mm</div>' +
+      '<div class="k">年均温 / 年降水</div><div class="v">' + fmt(d.annual_temp_c, 2) + '°C / ' + fmt(d.annual_precip_mm, 0) + ' mm' +
+        (d.annual_source_note ? ' <span class="probe-caliber">' + esc(d.annual_source_note) + '</span>' : '') + '</div>' +
       '<div class="k">最冷 / 最热月</div><div class="v">' + fmt(d.coldest_month_c, 1) + '°C / ' + fmt(d.hottest_month_c, 1) + '°C</div>' +
-      '<div class="k">1月 / 7月风向</div><div class="v">' + esc(d.winter_wind || '—') + ' / ' + esc(d.summer_wind || '—') + '</div>' +
+      '<div class="k">1月 / 7月风向</div><div class="v">' + esc(d.winter_wind || d.local_winter_wind || '—') + ' / ' + esc(d.summer_wind || d.local_summer_wind || '—') + '</div>' +
       '<div class="k">距海 / 海流</div><div class="v">' + esc(d.ocean_distance_note || '—') + '</div>' +
       '<div class="k">地形雨影</div><div class="v">' + esc(d.rain_shadow || '—') + '</div>' +
+      sweRow + calibRow +
       '</div>' + climateLineHTML(d) +
       '<div class="probe-soil">' + soilTxt + '</div>' +
       (d.override_note ? '<div class="probe-soil" style="background:rgba(217,180,108,.09);border-color:rgba(217,180,108,.3);color:#f0dcb4">手动覆写：' + esc(d.override_note) + '</div>' : '') +
       '<details class="probe-fold" data-testid="probe-explain-fold"><summary>成因详述</summary>' +
       '<div class="probe-explain"><span class="uuzTag">' + esc(d.explain_source || 'explain') + '</span>' + esc(d.explanation || '') + '</div>' +
+      (d.uuz_explanation ? '<div class="probe-explain"><span class="uuzTag">引擎原文</span>' + esc(d.uuz_explanation) +
+        (d.uuz_explanation_note ? ' <span class="probe-caliber">' + esc(d.uuz_explanation_note) + '</span>' : '') + '</div>' : '') +
       '</details>';
     $('probeContent').innerHTML = probe;
     $('probeContent').classList.remove('probe-empty');
@@ -1901,7 +1959,7 @@
   async function pinAt(lon, lat) {
     if (!App.state) return false;
     try {
-      var data = await api('/api/explain?project=' + enc(App.state.name) + '&lon=' + Number(lon).toFixed(2) + '&lat=' + Number(lat).toFixed(2));
+      var data = await requestProbe(lon, lat, 'pin');
       App.probe = { pinned: true, data: data, lon: Number(lon), lat: Number(lat) };
       App.hover = { active: true, lon: Number(lon), lat: Number(lat), data: data, x: App.pointer.x, y: App.pointer.y };
       updateProbeUI();
@@ -3277,11 +3335,30 @@
   }
   function showProgress(show, pct, stage, log) {
     var ov = $('progressOverlay');
-    if (!show) { ov.classList.add('hidden'); return; }
+    var cancelBtn = $('btnCancelRecompute');
+    if (!show) {
+      ov.classList.add('hidden');
+      if (cancelBtn) cancelBtn.disabled = true;
+      return;
+    }
     ov.classList.remove('hidden');
     if (stage !== undefined) $('progressStage').textContent = stage;
     if (pct !== undefined) $('progressBar').style.transform = 'scaleX(' + (Math.max(0, Math.min(100, pct)) / 100) + ')';
     if (log !== undefined) $('progressLog').textContent = log || '';
+    if (cancelBtn) cancelBtn.disabled = false;
+  }
+  async function cancelRecompute() {
+    if (!App.jobId) { showToast('没有进行中的重算任务', true); return; }
+    var btn = $('btnCancelRecompute');
+    if (btn) { btn.disabled = true; btn.textContent = '取消中…'; }
+    try {
+      await post('/api/climate/job/cancel', { id: App.jobId, project: App.state ? App.state.name : '' });
+      showToast('已请求取消重算');
+    } catch (e) {
+      showToast('取消失败：' + e.message, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '取消'; }
+    }
   }
   function setRecomputeBusy(on) {
     App.recomputeBusy = !!on;
@@ -3303,6 +3380,7 @@
     setRecomputeBusy(true);
     try {
       var res = await post('/api/climate/recompute', { project: App.state.name });
+      App.jobId = res.job_id;
       showProgress(true, 2, '启动 uuz 物理引擎调度…', '');
       App.jobPoll = setInterval(function () { pollJob(res.job_id); }, 220);
       pollJob(res.job_id);
@@ -3315,6 +3393,7 @@
       showProgress(true, j.percent, j.stage, lastLog);
       if (j.status === 'done') {
         clearInterval(App.jobPoll); App.jobPoll = null;
+        App.jobId = null;
         setRecomputeBusy(false);
         await refreshState(true);
         markDirty();
@@ -3332,9 +3411,18 @@
           ' mm · 复盖 ' + (r.override_applied || 0) + ' 条 · 流线 ' + (r.streamline_count || 0) + ' 条');
       } else if (j.status === 'error') {
         clearInterval(App.jobPoll); App.jobPoll = null;
+        App.jobId = null;
         setRecomputeBusy(false);
         showProgress(false);
         showToast('重算失败：' + (j.error || '未知错误'), true);
+      } else if (j.status === 'cancelled') {
+        clearInterval(App.jobPoll); App.jobPoll = null;
+        App.jobId = null;
+        setRecomputeBusy(false);
+        showProgress(false);
+        showToast('重算已取消（引擎进程已终止）');
+      } else if (j.status === 'cancelling') {
+        showProgress(true, j.percent, '正在取消…（终止引擎进程）', lastLog);
       }
     } catch (e) {
       clearInterval(App.jobPoll); App.jobPoll = null;
@@ -3912,6 +4000,7 @@
       openModal('modalGallery');
     });
     $('btnRecompute').addEventListener('click', recompute);
+    if ($('btnCancelRecompute')) $('btnCancelRecompute').addEventListener('click', cancelRecompute);
     $('leftDockTab').addEventListener('click', function () { toggleDock('left'); });
     $('rightDockTab').addEventListener('click', function () { toggleDock('right'); });
     document.querySelectorAll('#engineModeButtons button').forEach(function (b) {

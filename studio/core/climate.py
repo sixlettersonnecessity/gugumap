@@ -65,6 +65,20 @@ def read_engine_output(project_or_dir):
         "soil_moisture": load12("soil_moisture.bin", allow_1=True),
         "cloud_cover": load12("cloud_cover.bin", allow_1=True),
     }
+    # Optional Contract extension (uuz): snow water equivalent.
+    # The file may be absent (fully compatible) or present with 1 layer or 12 months.
+    swe_path = out / "snow_water_equivalent_mm.bin"
+    if swe_path.exists():
+        arr = _read_bin(swe_path)
+        if arr.size == N:
+            fields["snow_water_equivalent_mm"] = arr.reshape(H, W).astype(np.float32)
+        elif arr.size == 12 * N:
+            fields["snow_water_equivalent_mm"] = arr.reshape(12, H, W).astype(np.float32)
+        else:
+            raise ValueError(f"snow_water_equivalent_mm.bin: bad length {arr.size}, "
+                             f"expected {H}*{W} or 12*{H}*{W}")
+    else:
+        fields["snow_water_equivalent_mm"] = None
     # normalise 1-layer fields to 12 layers for consumers that expect monthly
     for k in ("soil_moisture", "cloud_cover"):
         if fields[k].shape[0] == 1:
@@ -103,6 +117,12 @@ def validate_engine_output(out_dir, land_fraction=None):
         a = fields[k]
         if not np.isfinite(a).all() or a.min() < -1e-5 or a.max() > 1.0 + 1e-5:
             raise ValueError(k + " out of [0,1]")
+    swe = fields.get("snow_water_equivalent_mm")
+    if swe is not None:
+        # optional field: unknown (NaN) stays unknown, but a real value is never negative
+        finite = swe[np.isfinite(swe)]
+        if finite.size and float(finite.min()) < -1e-6:
+            raise ValueError("snow_water_equivalent_mm contains negative values")
     if pure_land is not None:
         sst = fields["sst"]
         if not np.isnan(sst[:, pure_land]).all():
@@ -944,8 +964,76 @@ def _uuz_annual(payload, key):
     return round(f, 2) if math.isfinite(f) else None
 
 
+def _sample_engine_grid(field, lon, lat, We, He):
+    """Bilinear sample of an engine-grid field at (lon, lat).
+
+    Unknown (NaN) never becomes 0: when the 4 neighbours are not finite the
+    nearest finite one is used, otherwise None is returned.
+    """
+    if field is None:
+        return None
+    arr = np.asarray(field, dtype=np.float32)
+    if arr.ndim == 3:
+        vals = [_sample_engine_grid(arr[m], lon, lat, We, He)
+                for m in range(arr.shape[0])]
+        finite = [v for v in vals if v is not None]
+        if not finite:
+            return None
+        return float(np.mean(finite))
+    if arr.ndim != 2 or arr.shape != (He, We):
+        return None
+    lon = ((float(lon) + 180.0) % 360.0) - 180.0
+    lat = max(-90.0, min(90.0, float(lat)))
+    u = (lon + 180.0) / 360.0 * We - 0.5
+    v = (90.0 - lat) / 180.0 * He - 0.5
+    x0 = int(math.floor(u))
+    y0 = int(math.floor(v))
+    tx = u - x0
+    ty = v - y0
+    x0m = x0 % We
+    x1 = (x0 + 1) % We
+    y0m = max(0, min(He - 1, y0))
+    y1 = max(0, min(He - 1, y0 + 1))
+    c00 = float(arr[y0m, x0m]); c10 = float(arr[y0m, x1])
+    c01 = float(arr[y1, x0m]);  c11 = float(arr[y1, x1])
+    if not all(math.isfinite(c) for c in (c00, c10, c01, c11)):
+        for (yy, xx) in ((y0m, x0m), (y0m, x1), (y1, x0m), (y1, x1)):
+            v2 = float(arr[yy, xx])
+            if math.isfinite(v2):
+                return v2
+        return None
+    top = c00 * (1.0 - tx) + c10 * tx
+    bot = c01 * (1.0 - tx) + c11 * tx
+    return float(top * (1.0 - ty) + bot * ty)
+
+
+def _river_mask_cached(project, dilate=2):
+    """River raster mask cached per (dilate, river_version) so probes stay ms-fast."""
+    cache = getattr(project, "_river_mask_cache", None)
+    if cache is None:
+        cache = {}
+        try:
+            project._river_mask_cache = cache
+        except Exception:
+            pass
+    key = (int(dilate), int(project.state.get("river_version", 0)))
+    if key not in cache:
+        from .terrain import river_raster_mask
+        cache[key] = river_raster_mask(project, dilate=dilate)
+        if len(cache) > 4:
+            cache.clear()
+    return cache[key]
+
+
 def explain_point(project, lon, lat, uuz_payload=None):
-    """Combine local high-res downscaled fields with uuz explain payload."""
+    """Combine local high-res downscaled fields with an optional engine payload.
+
+    Caliber rule (one source per number): the headline numbers (annual temp /
+    precip, coldest / hottest month) and the composed explanation text always
+    come from the studio-side local high-resolution downscale - the very same
+    numbers the map tiles use. Engine values are only exposed as an explicitly
+    labelled reference (uuz_annual_* + caliber_note), never silently mixed in.
+    """
     lon = ((float(lon) + 180.0) % 360.0) - 180.0
     lat = max(-89.9, min(89.9, float(lat)))
     H, W = project.height, project.width
@@ -954,6 +1042,7 @@ def explain_point(project, lon, lat, uuz_payload=None):
     d = derive_climate(project)
     elevation = float(project.dem[y, x])
     is_land = elevation > project.sea_level_m
+    payload = uuz_payload or {}
     result = {
         "lon": round(lon, 4), "lat": round(lat, 4),
         "pixel": [x, y],
@@ -961,7 +1050,19 @@ def explain_point(project, lon, lat, uuz_payload=None):
         "is_land": bool(is_land),
         "surface": "陆地" if is_land else "海洋",
         "explain_source": "uuz-explain" if uuz_payload else "local-fallback",
-        "uuz_explanation": (uuz_payload or {}).get("explanation"),
+        "uuz_explanation": payload.get("explanation"),
+        "uuz_explanation_note": None,
+        # ---- caliber bookkeeping ----------------------------------------
+        # headline numbers = local downscale; engine numbers = labelled reference
+        "annual_source": "local-downscale",
+        "annual_source_note": "本地降尺度口径（与地图瓦片一致）",
+        "uuz_annual_temp_c": _uuz_annual(payload, "annual_temp_c"),
+        "uuz_annual_precip_mm": _uuz_annual(payload, "annual_precip_mm"),
+        "caliber_note": None,
+        "snow_water_equivalent_mm": None,
+        "snow_water_equivalent_note": None,
+        "local_winter_wind": None,
+        "local_summer_wind": None,
         "soil_moisture": None,
         "soil_note": None,
         "climate_code": None,
@@ -971,13 +1072,13 @@ def explain_point(project, lon, lat, uuz_payload=None):
         "annual_precip_mm": None,
         "coldest_month_c": None,
         "hottest_month_c": None,
-        "winter_wind": (uuz_payload or {}).get("winter_wind"),
-        "summer_wind": (uuz_payload or {}).get("summer_wind"),
-        "ocean_distance_note": (uuz_payload or {}).get("ocean_distance_note"),
-        "rain_shadow": (uuz_payload or {}).get("rain_shadow"),
+        "winter_wind": payload.get("winter_wind"),
+        "summer_wind": payload.get("summer_wind"),
+        "ocean_distance_note": payload.get("ocean_distance_note"),
+        "rain_shadow": payload.get("rain_shadow"),
         "override_note": None,
-        "uuz_temps": (uuz_payload or {}).get("annual_temp_c"),
-        "uuz_precip": (uuz_payload or {}).get("annual_precip_mm"),
+        "uuz_temps": payload.get("annual_temp_c"),
+        "uuz_precip": payload.get("annual_precip_mm"),
         # ---- 12-month series (studio-side backward-compatible fill for the SVG climograph) ----
         "monthly_temp_c": None,
         "monthly_precip_mm": None,
@@ -986,14 +1087,17 @@ def explain_point(project, lon, lat, uuz_payload=None):
     }
     if d is None:
         # no climate field: fall back to annual-only means when the backend still reports them
-        _ut = _uuz_annual(uuz_payload, "annual_temp_c")
-        _up = _uuz_annual(uuz_payload, "annual_precip_mm")
+        _ut = result["uuz_annual_temp_c"]
+        _up = result["uuz_annual_precip_mm"]
         if _ut is not None:
             result["annual_temp_c"] = _ut
             result["climate_available"] = True
         if _up is not None:
             result["annual_precip_mm"] = _up
             result["climate_available"] = True
+        if _ut is not None or _up is not None:
+            result["annual_source"] = "uuz-explain"
+            result["annual_source_note"] = "引擎粗网格口径（本地尚无降尺度气候场）"
     if d is not None:
         idx = int(d["classes"][y, x])
         if idx < len(PEEL_CLASSES):
@@ -1005,6 +1109,8 @@ def explain_point(project, lon, lat, uuz_payload=None):
         p = d["precip"][:, y, x]
         result["annual_temp_c"] = round(float(np.nanmean(t)), 2)
         result["annual_precip_mm"] = round(float(np.nansum(p)), 1)
+        result["annual_source"] = "local-downscale"
+        result["annual_source_note"] = "本地降尺度口径（与地图瓦片一致）"
         result["monthly_temp_c"] = _monthly_series(t)
         result["monthly_precip_mm"] = _monthly_series(p)
         result["has_monthly"] = True
@@ -1016,8 +1122,7 @@ def explain_point(project, lon, lat, uuz_payload=None):
             if np.isfinite(soil):
                 result["soil_moisture"] = round(float(soil), 3)
             # river irrigation effect estimate: compare soil with nearby non-river baseline
-            from .terrain import river_raster_mask
-            mask = river_raster_mask(project, dilate=2)
+            mask = _river_mask_cached(project, dilate=2)
             yy0, yy1 = max(0, y - 12), min(H, y + 13)
             xx0, xx1 = max(0, x - 12), min(W, x + 13)
             local_river = bool(mask[yy0:yy1, xx0:xx1].any())
@@ -1040,19 +1145,67 @@ def explain_point(project, lon, lat, uuz_payload=None):
                 pass
         if notes:
             result["override_note"] = "；".join(notes)
-    # base explanation text merge
-    base_text = (uuz_payload or {}).get("explanation") or ""
-    if not base_text:
-        if is_land:
-            base_text = (f"海拔 {elevation:.0f} m 的陆地格；年均温 {result['annual_temp_c']}°C、"
-                         f"年降水 {result['annual_precip_mm']} mm，"
-                         f"按 Peel 30 类判定为 {result['climate_code'] or '—'} {result['climate_name'] or ''}。")
-        else:
-            base_text = (f"海洋格，海表温度取自 uuz SST（年均 {result['annual_temp_c']}°C），"
-                         "陆地气温不向海面插值。")
+    # ---- engine-grid sampling: optional SWE + local wind directions ----
+    fields = (d or {}).get("fields") or {}
+    We = int(fields.get("W") or 0)
+    He = int(fields.get("H") or 0)
+    if We and He:
+        swe = fields.get("snow_water_equivalent_mm")
+        if swe is not None:
+            sw = _sample_engine_grid(swe, lon, lat, We, He)
+            if sw is not None:
+                monthly = np.asarray(swe).ndim == 3
+                result["snow_water_equivalent_mm"] = round(float(sw), 2)
+                result["snow_water_equivalent_note"] = "引擎网格 %d×%d%s" % (
+                    We, He, " · 12 月平均" if monthly else "")
+        wu = fields.get("wind_u")
+        wv = fields.get("wind_v")
+        if wu is not None and wv is not None:
+            wu = np.asarray(wu, dtype=np.float32)
+            wv = np.asarray(wv, dtype=np.float32)
+            if wu.ndim == 3 and wu.shape[0] >= 7:
+                ju = _sample_engine_grid(wu[0], lon, lat, We, He)
+                jv = _sample_engine_grid(wv[0], lon, lat, We, He)
+                lu = _sample_engine_grid(wu[6], lon, lat, We, He)
+                lv = _sample_engine_grid(wv[6], lon, lat, We, He)
+                if ju is not None and jv is not None:
+                    result["local_winter_wind"] = _wind_name(ju, jv)
+                if lu is not None and lv is not None:
+                    result["local_summer_wind"] = _wind_name(lu, lv)
+    # ---- caliber reconciliation (same coordinate, two sampling grids) ----
+    if result["uuz_annual_temp_c"] is not None or result["uuz_annual_precip_mm"] is not None:
+        parts = []
+        if result["uuz_annual_temp_c"] is not None:
+            parts.append("年均温 %s°C" % result["uuz_annual_temp_c"])
+        if result["uuz_annual_precip_mm"] is not None:
+            parts.append("年降水 %s mm" % result["uuz_annual_precip_mm"])
+        note = "引擎粗网格口径：" + "、".join(parts)
+        lp = result["annual_precip_mm"]
+        up = result["uuz_annual_precip_mm"]
+        if lp is not None and up:
+            note += "（本地降尺度 %s mm，差 %+.1f%%：本地含高程订正与地形雨影修正）" % (
+                lp, (float(lp) - float(up)) / float(up) * 100.0)
+        result["caliber_note"] = note
+        if payload.get("explanation"):
+            result["uuz_explanation_note"] = "引擎粗网格口径原文"
+    # ---- composed explanation: always the local caliber, so the card headline
+    #      and this text can never disagree on the same coordinate ----
+    if is_land:
+        base_text = (f"海拔 {elevation:.0f} m 的陆地格；年均温 {result['annual_temp_c']}°C、"
+                     f"年降水 {result['annual_precip_mm']} mm"
+                     f"（{result['annual_source_note']}），"
+                     f"按 Peel 30 类判定为 {result['climate_code'] or '—'} {result['climate_name'] or ''}。")
+    else:
+        base_text = (f"海洋格，海表温度取自 uuz SST（年均 {result['annual_temp_c']}°C），"
+                     "陆地气温不向海面插值。")
     if result["soil_moisture"] is not None:
         base_text += f" 土壤湿度 {result['soil_moisture']:.2f}（{result['soil_note']}）。"
     if result["override_note"]:
         base_text += f" 已叠加手动覆写：{result['override_note']}。"
+    if result["local_winter_wind"]:
+        base_text += (f" 1月风向 {result['local_winter_wind']}，"
+                      f"7月风向 {result['local_summer_wind']}（引擎网格）。")
+    if result["snow_water_equivalent_mm"] is not None:
+        base_text += f" 积雪水当量 {result['snow_water_equivalent_mm']} mm。"
     result["explanation"] = base_text
     return result

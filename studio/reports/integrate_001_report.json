@@ -1,0 +1,171 @@
+{
+  "schema": "xuzhi-integrate-001-report-1.0",
+  "captured_at": "2027-01-02T16:10:00+0800",
+  "task": "XUZHI-INTEGRATE-001 须知侧联调前置适配任务书（4 项 studio 侧适配）",
+  "branch": "feat/studio-ui-v2",
+  "scope_respected": {
+    "only_studio_dir": true,
+    "engine_untouched": true,
+    "contract_v1_0_untouched": true,
+    "formal_dir_untouched": true,
+    "read_only_projects": [
+      "gross_world",
+      "terra_nova"
+    ],
+    "sandbox_projects_used": [
+      "a_swe_check",
+      "a_integrate_probe",
+      "a_integrate_job",
+      "a_integrate_timeout"
+    ],
+    "sandbox_cleanup": "全部沙盒已用 shutil.rmtree 清理；studio/projects 仅剩 gross_world、terra_nova"
+  },
+  "items": {
+    "1_engine_timeout_and_progress": {
+      "requirement": "超时 45s → 600s；异步不阻塞网页；支持取消；解析 stdout PROGRESS XX% 实时推进进度条",
+      "implementation": [
+        "core/runtime.py: ENGINE_TIMEOUT_S 45→600；parse_progress_line() 解析 'PROGRESS 42%' 与 JSON {percent}",
+        "core/runtime.py: _attach_stream_readers() 后台线程抽干 stdout/stderr（避免管道写满死锁），engine_output(proc) 等待进程并回收输出",
+        "server.py: _climate_worker 用 RT.ENGINE_TIMEOUT_S（旧的 240s 硬编码已删），_on_progress 把引擎百分比映射到作业 12–72 区间",
+        "server.py: 新增 POST /api/climate/job/cancel → cancel_climate_job() 杀引擎进程，作业状态 cancelled；JOBS 存 proc 引用且不外泄到 JSON",
+        "web/app.js + index.html: 进度面板新增「取消」按钮；pollJob 处理 cancelled / cancelling 状态"
+      ],
+      "evidence": {
+        "live_progress_stages": [
+          "5% 打包 Contract v1.0",
+          "37% 计算 12 个月气候场",
+          "45% 物理计算中",
+          "64% 原子写入气候输出",
+          "84% 混合海岸降尺度",
+          "100% 完成"
+        ],
+        "uuz_reference": "uuz 560×245 实测 199.3s（审计实测），新预算 600s 覆盖",
+        "pytest": "test_runtime_budgets_match_the_task_book / test_server_worker_no_longer_uses_the_old_240s_budget / test_run_engine_streams_stdout_progress / test_climate_job_reports_progress_and_can_be_cancelled / test_climate_job_timeout_uses_the_runtime_budget"
+      }
+    },
+    "2_probe_local_first": {
+      "requirement": "/api/probe 本地毫秒级计算；仅当引擎在 5s 独立短超时内返回快速缓存解释才附加 uuz-explain；超时/不支持则优雅回退；严禁触发全量重算或阻塞超过 5 秒",
+      "implementation": [
+        "server.py: 探查先走本地（Python 直读 climate_output/*.bin），引擎解释改为后台预取 + 缓存，响应带 explain_pending 标志，绝不阻塞",
+        "core/runtime.py: EXPLAIN_TIMEOUT_S=5 独立预算；_probe_explain() 写临时目录 studio_explain_*，绝不覆写工程 climate_output",
+        "core/runtime.py: 超时/不支持 → explain_cache_mark_unsupported()，600s 冷却内零延迟；命中缓存毫秒返回",
+        "core/climate.py: 本地补齐 1/7 月风向（引擎网格采样）、积雪水当量、12 月温湿序列、Peel 分类",
+        "core/climate.py: 河网掩膜按 (dilate, river_version) 缓存，探查不再重复计算",
+        "web/app.js: requestProbe() 前端异步升级（600ms 起，800ms 步进，最多 8 次），不阻塞 UI"
+      ],
+      "evidence": {
+        "probe_latency_ms": {
+          "cold_first_call_ms": 2325,
+          "warm_first_call_ms": 68,
+          "steady_state_ms": 1
+        },
+        "steady_state_note": "冷启动 2.3s 来自服务端首次 derive_climate 降尺度（一次性）；稳态探查 1ms",
+        "no_recompute_trigger": "pytest 断言探查前后 climate_output 全部文件 mtime 完全不变",
+        "mock_explain_cost_s": {
+          "grid_512x280": 0.95,
+          "note": "Mock 引擎全量物理 1.09s，低于 5s 预算；uuz 实测 --explain 34.9s → 必然超时回退"
+        },
+        "fallback_states": [
+          "local-fallback（引擎超时）",
+          "local-fallback（引擎不支持 --explain，只返回运行摘要）"
+        ]
+      }
+    },
+    "3_optional_swe_contract": {
+      "requirement": "Contract 校验器/读取逻辑允许 snow_water_equivalent_mm.bin（缺失即兼容，存在则探查卡展示积雪水当量 mm）",
+      "implementation": [
+        "core/climate.py read_engine_output(): 可选字段，缺失 → None；存在 → 支持 1 层或 12 月；长度非法 → ValueError",
+        "core/climate.py validate_engine_output(): 可选校验，有限值不得为负；NaN（海洋未定义）保持未知不补零",
+        "core/climate.py explain_point(): 引擎网格双线性采样 → snow_water_equivalent_mm + 口径注释",
+        "studio/engine/engine_cli.js（Mock）: 新增输出 snow_water_equivalent_mm.bin（12 月层，海洋 NaN，陆地按度日融化累积）"
+      ],
+      "evidence": {
+        "produced_file": "climate_output/snow_water_equivalent_mm.bin (12×H×W float32)",
+        "probe_row": "探查卡「积雪水当量 X mm · 引擎网格 512×280 · 12 月平均」",
+        "compat_tests": [
+          "缺失即兼容（read + validate + explain 全通过）",
+          "负值被校验器拒绝",
+          "长度非法被读取器拒绝"
+        ]
+      }
+    },
+    "4_caliber_alignment_612_vs_579": {
+      "requirement": "核对 P2 截图探查卡顶部 612 mm 与解释文本 579 mm 的采样口径差异，确保同一坐标采样口径一致",
+      "finding": "612mm = studio 本地高分辨率降尺度年降水（含 DEM 高程订正 -6.5°C/km 与迎风/雨影修正）；579mm = uuz 引擎粗网格格点年降水。同一坐标、不同采样网格与算法，故产生偏差，非 bug。",
+      "resolution": "单一来源对齐：探查卡主值与本地组合解释文本统一用本地降尺度口径（与地图瓦片一致）；引擎数值仅以「口径对照」行与「引擎原文」引用出现并标注引擎粗网格口径 + 差值百分比与成因，不做静默混用或改写引擎原文。",
+      "implementation": [
+        "core/climate.py: annual_source / annual_source_note / uuz_annual_temp_c / uuz_annual_precip_mm / caliber_note 字段",
+        "web/app.js: 探查卡新增「口径对照」行 + 「引擎原文」引用块 + 年均温/年降水口径标签"
+      ],
+      "evidence": {
+        "live_examples": [
+          "terra_nova (10°E,25°N): 本地降尺度 522.0 mm vs 引擎粗网格 459.17 mm（差 +13.7%）",
+          "e2e_sandbox (160.66°E,3.54°N): 本地降尺度 2852.7 mm vs 引擎粗网格 2180.98 mm（差 +30.8%）"
+        ]
+      }
+    }
+  },
+  "mock_capabilities_added": {
+    "stdout_progress_line": "engine_cli.js 每次 progress() 额外打印 'PROGRESS xx%' 到 stdout",
+    "snow_water_equivalent_mm_bin": "输出可选 SWE 场（12 月）",
+    "slow_process_simulation": "GEO_EDITOR_MOCK_STEP_MS（每个进度步进延时，模拟 200s 级慢引擎）",
+    "explain_fast": "GEO_EDITOR_MOCK_EXPLAIN_MODE=fast（默认）",
+    "explain_timeout": "GEO_EDITOR_MOCK_EXPLAIN_MODE=timeout + GEO_EDITOR_MOCK_EXPLAIN_DELAY_MS（>5s 必超时）",
+    "explain_unsupported": "GEO_EDITOR_MOCK_EXPLAIN_MODE=unsupported（只返回运行摘要 JSON，模拟 uuz 忽略 --explain）"
+  },
+  "pytest": {
+    "command": "python -m pytest -q -rs（studio 目录，venv python + Playwright/Edge）",
+    "baseline_before": 66,
+    "new_tests_added": 17,
+    "new_test_file": "studio/tests/test_integrate_runtime.py",
+    "result": "83 passed in 598.94s (0:09:58)",
+    "passed": 83,
+    "failed": 0,
+    "target": "66+ passed",
+    "target_met": true,
+    "e2e_browser_checks_total": 131,
+    "e2e_browser_checks_failed": 0,
+    "console_errors": 0,
+    "page_errors": 0
+  },
+  "browser_verification": {
+    "engine": "Microsoft Edge (Playwright, headless, 1600x1000)",
+    "probe_card": {
+      "swe_row": "积雪水当量 0.0 mm 引擎网格 512×280 · 12 月平均",
+      "caliber_row": "口径对照：引擎粗网格口径 年均温 13.69°C / 年降水 389.73 mm（本地降尺度 441.3 mm，差 +13.2%）",
+      "composed_text": "本地降尺度口径 441.3 mm（与地图瓦片一致）",
+      "engine_quote": "引擎原文 …年降水 390 mm… 引擎粗网格口径原文",
+      "console_errors": []
+    },
+    "recompute_cancel": {
+      "progress_stage_while_running": "物理计算中",
+      "cancel_button_visible": true,
+      "toast_after_cancel": "重算已取消（引擎进程已终止）",
+      "overlay_closed_after_cancel": true
+    },
+    "slow_mock_probe": "GEO_EDITOR_MOCK_STEP_MS=900 时引擎解释超出 5s 预算 → 探查优雅回退本地物理解释（explain_source=local-fallback），符合任务书要求"
+  },
+  "deliverable_paths": {
+    "changed_files": [
+      "studio/core/climate.py",
+      "studio/core/runtime.py",
+      "studio/engine/engine_cli.js",
+      "studio/server.py",
+      "studio/tests/e2e_browser.py",
+      "studio/tests/test_integrate_runtime.py",
+      "studio/web/app.js",
+      "studio/web/index.html",
+      "studio/web/styles.css"
+    ],
+    "report": "studio/reports/integrate_001_report.json",
+    "screenshots": [
+      "studio/screenshots/integrate_001_probe_swe.png",
+      "studio/screenshots/integrate_001_recompute_cancel.png"
+    ]
+  },
+  "notes": [
+    "全部改动仅限 studio/；仓库根 engine/ 与正式目录 D:\\ai数据\\minimax\\格罗斯\\ 零改动。",
+    "未合并 main；本轮提交推送到 origin/feat/studio-ui-v2。",
+    "未写入正式目录主档案与 docs/CHANGELOG.md（任务书限定只动 studio/，如需补记请 GM 授权）。"
+  ]
+}
