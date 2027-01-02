@@ -315,6 +315,7 @@ def test_place_wiki_browser_workflow(tmp_path):
                 pg.wait_for_timeout(900)
                 pg.evaluate("() => window.__studio.openWikiCard('tc1')")
                 pg.wait_for_timeout(800)
+                assert pg.locator("[data-testid='wiki-card']").is_visible(), "净空测量时百科卡未打开"
                 net = pg.evaluate("""() => {
                   const map = document.getElementById('map');
                   const r = map.getBoundingClientRect();
@@ -345,6 +346,7 @@ def test_place_wiki_browser_workflow(tmp_path):
                   }
                   return { free: free / total, boxes: boxes.length };
                 }""")
+                assert net["boxes"] >= 1, "净空测量未计入任何浮卡: %s" % net
                 assert net["free"] >= 0.60, "1280x720 地图净空不足 60%%: %s" % net
 
                 # ---------- 10. 零错误 / 零外网 ----------
