@@ -2,7 +2,7 @@
   "schema": "uuz-github-release-manifest-v1",
   "package": "uuz-geo-climate-engine-p1-v1.9.4",
   "version": "1.9.4-contract-integration",
-  "generated_at_utc": "2027-01-02T12:14:44+00:00",
+  "generated_at_utc": "2027-01-02T12:15:31+00:00",
   "entrypoint": "engine_cli.js",
   "protocol": {
     "id": "GEO-CONTRACT-001",
@@ -449,8 +449,8 @@
       "reason": "calibration archive intentionally removed to avoid repository bloat"
     }
   ],
-  "files_excluding_manifest": 110,
-  "total_size_excluding_manifest": 42253814,
+  "files_excluding_manifest": 109,
+  "total_size_excluding_manifest": 42243661,
   "file_sha256": {
     ".gitattributes": {
       "size": 107,
@@ -647,10 +647,6 @@
     "examples/earth_280x140/water_lakes.geojson": {
       "size": 42,
       "sha256": "ed778c73ea51338d6576fb5992b189f2b94d9f3d5e199f46c1af520d6b0b3e6c"
-    },
-    "examples/earth_560x280/climate_output/climate_meta.json": {
-      "size": 10153,
-      "sha256": "cbf36f793683fc4ad7d5be3bf581078e93519c280e3b3c7a5ad11c7a624aeef6"
     },
     "examples/earth_560x280/project.json": {
       "size": 564,
