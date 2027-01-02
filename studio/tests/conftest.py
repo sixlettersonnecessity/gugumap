@@ -17,6 +17,19 @@ from core import terrain as T  # noqa: E402
 from helpers import derive_project  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def use_bundled_mock_engine(monkeypatch):
+    """Studio tests always drive the bundled Mock engine.
+
+    The workspace may carry a real uuz engine at <repo>/engine (the sibling
+    monorepo location that runtime.find_engine_cli prefers). Tests must stay
+    deterministic and fast, so they pin the bundled Mock explicitly.
+    """
+    mock_cli = ROOT / "engine" / "engine_cli.js"
+    if mock_cli.exists():
+        monkeypatch.setenv("GEO_EDITOR_ENGINE_CLI", str(mock_cli))
+
+
 def world_dem(w, h, seed=7):
     return T.generate_procedural(w, h, seed=seed)
 
