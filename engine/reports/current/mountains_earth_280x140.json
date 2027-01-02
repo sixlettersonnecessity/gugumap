@@ -1,0 +1,263 @@
+{
+  "schema": "geo-climate-mountain-validation-v1",
+  "version": "1.9.3-mountains-candidate",
+  "generated_at": "2027-01-01T18:13:39.686Z",
+  "status": "candidate-physics-validation",
+  "grid": [
+    280,
+    140
+  ],
+  "run": {
+    "project": "examples/earth_280x140",
+    "output": "examples/earth_280x140/climate_output",
+    "elapsed_ms": 89769,
+    "run_config": {
+      "mountainsEnabled": true,
+      "sstFluxDriven": true,
+      "earthPreset": false,
+      "eddyMoistureK": 8000,
+      "oroScale": 1
+    },
+    "expected_environment": {
+      "UUZ_SST_FLUX_DRIVEN": "1",
+      "UUZ_MOUNTAINS": "1"
+    },
+    "monthlyCoupling": {
+      "iterations": 8,
+      "maxResidualK": 0.09550684706451949,
+      "tolK": 0.1,
+      "converged": true,
+      "method": "anderson",
+      "history": [
+        0.11999999731779099,
+        0.10519044094145882,
+        0.12609461322426796,
+        0.13010930642485619,
+        0.14366514421999454,
+        0.13549694418907166,
+        0.12952843362775598,
+        0.09550684706451949
+      ]
+    },
+    "radiativeBalance": {
+      "iterations": 2,
+      "maxResidualK": 0.00021966529565944914,
+      "converged": true
+    },
+    "monsoonFeedback": {
+      "iterations": 1,
+      "maxDeltaU": 0.29491424560546875,
+      "maxDeltaPrecip": 0.1379937926049989,
+      "converged": true
+    }
+  },
+  "observations": {
+    "period": "1991-2020",
+    "source_file": "data/earth-280x140-1991-2020.json",
+    "temperature": "NCEP/NCAR surface air long-term mean",
+    "precipitation": "NOAA CMAP long-term mean",
+    "metric_mask": "model land mask (land salinity is NaN); cos(latitude) area weighted",
+    "snow_observation": "none; snow fields are model diagnostics only"
+  },
+  "metrics": {
+    "temp_annual": {
+      "n": 13508,
+      "model_mean": 8.9022,
+      "observed_mean": 9.554,
+      "bias": -0.6518,
+      "rmse": 6.3109,
+      "corr": 0.938
+    },
+    "temp_jan": {
+      "n": 13508,
+      "model_mean": 3.9814,
+      "observed_mean": 4.1683,
+      "bias": -0.1869,
+      "rmse": 9.3852,
+      "corr": 0.8702
+    },
+    "temp_jul": {
+      "n": 13508,
+      "model_mean": 13.4513,
+      "observed_mean": 15.1134,
+      "bias": -1.6621,
+      "rmse": 5.4266,
+      "corr": 0.9628
+    },
+    "precip_annual": {
+      "n": 13508,
+      "model_mean": 558.5296,
+      "observed_mean": 716.3045,
+      "bias": -157.7749,
+      "rmse": 1396.0301,
+      "corr": 0.2211
+    },
+    "precip_jan": {
+      "n": 13508,
+      "model_mean": 45.9175,
+      "observed_mean": 58.8694,
+      "bias": -12.952,
+      "rmse": 133.7997,
+      "corr": 0.1642
+    },
+    "precip_jul": {
+      "n": 13508,
+      "model_mean": 51.1128,
+      "observed_mean": 69.1374,
+      "bias": -18.0246,
+      "rmse": 142.7119,
+      "corr": 0.0721
+    }
+  },
+  "budgets": {
+    "waterBudget": {
+      "passed": true,
+      "maxAbsResidual": 7.862994948482083e-7,
+      "units": "mm"
+    },
+    "soilBudget": {
+      "passed": true,
+      "maxAbsResidual": 0.00000754333674156397,
+      "units": "mm"
+    },
+    "snowBudget": {
+      "passed": true,
+      "maxAbsResidual": 0.000003946068422824171,
+      "units": "mm"
+    },
+    "lakeBudget": {
+      "passed": true,
+      "maxAbsResidual": 0.019558507250621915,
+      "units": "mm"
+    },
+    "routingBudget": {
+      "passed": true,
+      "maxAbsResidual": 0.02206417708657682,
+      "units": "mm"
+    },
+    "saltBudget": {
+      "passed": true,
+      "maxAbsResidual": 17.175621998780873,
+      "units": "PSU*mm"
+    },
+    "sstEnergyBudget": {
+      "passed": true,
+      "maxAbsResidual": 0.0000298113445751369,
+      "units": "J/m2"
+    }
+  },
+  "mountainDiagnostics": {
+    "enabled": true,
+    "calibrated": false,
+    "parameterisationStatus": "candidate physical closure; Earth validation is diagnostic, not an observational fit",
+    "orographicClosureActive": true,
+    "orographic": {
+      "annualPrecipMm": 946279.7590050811,
+      "fractionOfTotalPrecip": 0.03584825852468451,
+      "rainShadowSuppressedMm": 9545722.552407341,
+      "method": "upward PW flux / adiabatic moisture scale; exponential PW depletion; lee condensation suppression without moisture destruction"
+    },
+    "pressure": {
+      "columnsAdjusted": 39200,
+      "surfacePressureMinPa": 53061.96484375,
+      "surfacePressureMaxPa": 101325,
+      "surfacePressureMeanPa": 97294.55819674744,
+      "sbmBottomLevelMinPa": 53061.96484375,
+      "sbmBottomLevelMaxPa": 101325,
+      "sbmTopLevelMinPa": 10473.6171875,
+      "sbmTopLevelMaxPa": 20000,
+      "perColumnSigmaPressure": true
+    },
+    "snow": {
+      "annualSnowfallMm": 6520695.875922379,
+      "annualSnowmeltMm": 2820525.5726148915,
+      "peakStorageMm": 25093.482421875,
+      "meanCoverOverLand": 0.3690867533642422,
+      "storageState": "prognostic_snow_water_equivalent_mm",
+      "albedoForcingK": 1.2
+    },
+    "drag": {
+      "method": "Froude-number low-level blocking + saturated gravity-wave drag",
+      "meanMonthlyDecayFraction": 0.02350785907429104,
+      "maxMonthlyDecayFraction": 0.3000000138763574,
+      "sampledLandCells": 162012,
+      "coefficientCalibrated": false
+    }
+  },
+  "snowField": {
+    "file": "examples/earth_280x140/climate_output/snow_water_equivalent_mm.bin",
+    "shape": [
+      12,
+      140,
+      280
+    ],
+    "finite": true,
+    "nonnegative": true,
+    "oceanMaxMm": 0,
+    "peakCellMonthMm": 25093.482421875,
+    "meanLandCellMonthMm": 507.1155
+  },
+  "calibration": {
+    "file": "data/earth_mountains/earth_mountain_belt_fit.json",
+    "acceptedBelts": 41,
+    "fit": {
+      "model": "halfWidthKm = exp(a + b * ln(peakHeightM))",
+      "aHalfWidthLog": -4.5666846,
+      "bPeakLogSlope": 1.16618395,
+      "correlation": 0.616845
+    },
+    "defaults": {
+      "peakHeightM": 1810,
+      "widthKm": 65.43,
+      "profileExponent": 0.4012,
+      "plateauFraction": 0.1561
+    },
+    "elevation": {
+      "peakMQuantiles": {
+        "p25": 1421.73,
+        "p50": 1811.78,
+        "p75": 2314.84,
+        "p90": 3468.43
+      },
+      "slopeMMPerKmQuantiles": {
+        "p25": 2.85,
+        "p50": 5.9,
+        "p75": 11.1,
+        "p90": 18.6
+      }
+    },
+    "width": {
+      "fullWidthKmQuantiles": {
+        "p25": 92.52,
+        "p50": 124.31,
+        "p75": 196.08,
+        "p90": 281.86
+      },
+      "halfWidthKmQuantiles": {
+        "p25": 46.26,
+        "p50": 62.16,
+        "p75": 98.04,
+        "p90": 140.93
+      }
+    }
+  },
+  "checks": {
+    "allSevenBudgetsPassed": true,
+    "mountainModeEnabled": true,
+    "massClosedOrographicSinkActive": true,
+    "perColumnPressureActive": true,
+    "snowStateActive": true,
+    "dragActive": true,
+    "snowBinaryShapeValid": true,
+    "monthlyCouplingConverged": true,
+    "radiativeBalanceConverged": true,
+    "monsoonFeedbackConverged": true
+  },
+  "warnings": [
+    "Candidate two-dimensional climate model, not a full 3D GCM.",
+    "ETOPO is used to fit belt width-height-slope defaults only; the procedural world uses its own ridge lines and elevation.",
+    "Gravity-wave/blocking coefficients are physically scaled initial values; they were not calibrated against Earth mountain wind observations.",
+    "Snow albedo is a diagnosed temperature forcing tied to prognostic snow storage; it is not a separately energy-closed snow layer.",
+    "Metrics are diagnostics of a coupled candidate run, not proof of predictive skill."
+  ]
+}

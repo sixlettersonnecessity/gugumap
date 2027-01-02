@@ -1,0 +1,594 @@
+{
+  "schema": "uuz-github-release-manifest-v1",
+  "package": "uuz-geo-climate-engine-p1",
+  "version": "1.9.3-mountains-candidate",
+  "generated_at_utc": "2027-01-01T18:33:21+00:00",
+  "entrypoint": "engine_cli.js",
+  "protocol": {
+    "id": "GEO-CONTRACT-001",
+    "version": "v1.0",
+    "doc": "docs/contracts/GEO-CONTRACT-001_联合数据接口协议_v1.0.md"
+  },
+  "original_task": {
+    "id": "UUZ-ENGINE-P1-001",
+    "doc": "docs/contracts/UUZ-ENGINE-P1-001_uuz侧物理引擎开发任务书.md"
+  },
+  "grid": [
+    280,
+    140
+  ],
+  "output_file_count_including_meta_and_snow": 13,
+  "contract_and_release_checks": {
+    "meta_contract": true,
+    "required_outputs_present": true,
+    "required_output_sizes": true,
+    "land_sst_nan": true,
+    "ocean_sst_finite_and_salinity_finite": true,
+    "land_currents_zero": true,
+    "precip_nonnegative": true,
+    "soil_cloud_units": true,
+    "optional_snow_present_and_sized": true,
+    "seven_budgets_passed": true,
+    "monthly_coupling_converged": true,
+    "mountain_mode_run_config": true,
+    "report_current_validation": true,
+    "original_contract_docs_included": true,
+    "excluded_material_absent": true,
+    "no_local_absolute_path_markers": true
+  },
+  "all_release_checks_passed": true,
+  "tests_run_in_staged_package": {
+    "merge_core": 39,
+    "mountains": 47,
+    "cli": 40,
+    "api": 39,
+    "all_exit_zero": true
+  },
+  "earth_example": {
+    "elapsed_ms": 89769,
+    "monthly_coupling": {
+      "iterations": 8,
+      "maxResidualK": 0.09550684706451949,
+      "tolK": 0.1,
+      "converged": true,
+      "method": "anderson",
+      "history": [
+        0.11999999731779099,
+        0.10519044094145882,
+        0.12609461322426796,
+        0.13010930642485619,
+        0.14366514421999454,
+        0.13549694418907166,
+        0.12952843362775598,
+        0.09550684706451949
+      ]
+    },
+    "run_config": {
+      "mountainsEnabled": true,
+      "sstFluxDriven": true,
+      "earthPreset": false,
+      "eddyMoistureK": 8000,
+      "oroScale": 1
+    }
+  },
+  "included": [
+    "engine sources and CLI",
+    "web/server/mapping/renderer sources",
+    "tests and tools",
+    "ETOPO fit data and calibration input",
+    "current Earth 280x140 project and climate_output",
+    "current reports and historical archives",
+    "third_party notices and licenses",
+    "original protocol + uuz taskbook"
+  ],
+  "excluded": [
+    {
+      "path": "references/",
+      "reason": "36 MB third-party downloaded references; not runtime; third_party notices retained"
+    },
+    {
+      "path": "examples/earth_560x280/climate_output/",
+      "reason": "pre-candidate output; 560 is deferred; stale output must not be presented as current validation"
+    }
+  ],
+  "files_excluding_manifest": 124,
+  "total_size_excluding_manifest": 60746504,
+  "file_sha256": {
+    ".gitattributes": {
+      "size": 107,
+      "sha256": "321a0b1b53f20a3d9e4187995dea0cb67fefd33cd3f55ec06525113f456ef01a"
+    },
+    ".gitignore": {
+      "size": 148,
+      "sha256": "b39f8a7d1d3378a394fd1a6b3057fabb47a44a07bc48ca8c6f3c034b6c1f32a5"
+    },
+    "data/earth-280x140-1991-2020.json": {
+      "size": 5051544,
+      "sha256": "bc4ac159795332d9af229035974ace5cde8d1acb01127b988b2de1d06e9bd8ec"
+    },
+    "data/earth-560x280.json": {
+      "size": 4705055,
+      "sha256": "47b2131ad1859313d11d2d8f3a3a833a6ca5c4f9165b2273361b23a82c3094c0"
+    },
+    "data/earth_mountains/earth_mountain_belt_fit.json": {
+      "size": 2130,
+      "sha256": "1f7f319a86092a500eb06ca402d044afeb829e52462f3fa3a54534039d421685"
+    },
+    "data/earth_mountains/earth_mountain_statistics.json": {
+      "size": 444,
+      "sha256": "f66e491c9f02b31d99cdb2ef5cc5651c01895d7cbcab741b7447729435e17597"
+    },
+    "data/earth_mountains/etopo2022_30s_subset.csv": {
+      "size": 12285397,
+      "sha256": "8ebd9a143010614d321068164b98c090ff5297a0bc654b2f69dde2ada0fe7f11"
+    },
+    "data/earth_mountains/manifest.json": {
+      "size": 971,
+      "sha256": "f996facad761063def07e05094def45d4cd4f179e48d6c124f71e004b7898a1f"
+    },
+    "data/earth_mountains/wc2.1_10m_elev.zip": {
+      "size": 1332437,
+      "sha256": "6a9f4e9a37f289d594ed1567b63be344a4dacf247f0b69756e81df031087e3bd"
+    },
+    "data/qflux_monthly_280x140.json": {
+      "size": 8193809,
+      "sha256": "4c88889dc47e2cad35aacb3f5e9c9ca683abd9baa22010e2d5f5376f55ea8be8"
+    },
+    "docs/contracts/GEO-CONTRACT-001_联合数据接口协议_v1.0.md": {
+      "size": 8715,
+      "sha256": "bb5d60160526cc966e423dfef4be822f9ea44f6bd5b22ed480c84a550362e8ea"
+    },
+    "docs/contracts/UUZ-ENGINE-P1-001_uuz侧物理引擎开发任务书.md": {
+      "size": 5857,
+      "sha256": "90ab0e0c2e686d8e0416ac10843ec8a00ef4ef4d1408a13d0e50545fad472b24"
+    },
+    "docs/earth_validation_current.png": {
+      "size": 632651,
+      "sha256": "7040eac52ac41636ebcf810251b9562abfe244b5c028c6d0a13bac5e94f58785"
+    },
+    "docs/experiments/560_DEFERRED.md": {
+      "size": 2765,
+      "sha256": "60404697bd619d4f9f563c43aff34e97ab6e2fec16d7b42759f66b2f27241fe3"
+    },
+    "docs/experiments/SBM_HOURLY_ARCHIVED.md": {
+      "size": 2142,
+      "sha256": "5a950c9368cfc85c466dc2dfd9fe22831b056ed068875aa7f2b670701b5cafef"
+    },
+    "docs/HANDOFF_MOUNTAINS.md": {
+      "size": 7303,
+      "sha256": "e6182eb9c232ae45956f6fdeb1a0f84db0087f0101ca506b4b722742d568cce8"
+    },
+    "docs/history/earth_physics_validation.png": {
+      "size": 726900,
+      "sha256": "d8fad4a76efcf12f1e1544f99ca3d103a8be293596c7b70a00657d86f0e43fc2"
+    },
+    "docs/history/final-earth-validation.png": {
+      "size": 694582,
+      "sha256": "1fec727d70cbec27606c7b3422b47f154dcd707ecf46c6784fe471decf348179"
+    },
+    "docs/history/FINAL_DELIVERY.md": {
+      "size": 3604,
+      "sha256": "b00ac5458a5ebc7e520b41fc9dccc183c594bfee2743fa4f153017f8be96a583"
+    },
+    "docs/history/MONTHLY_ROUND_PROGRESS.md": {
+      "size": 2658,
+      "sha256": "cee9d6de496d276a7b8ebab0e6fc75f636bdabd020f86c4355714a7749373a6a"
+    },
+    "docs/history/p0-earth-validation.png": {
+      "size": 694582,
+      "sha256": "1fec727d70cbec27606c7b3422b47f154dcd707ecf46c6784fe471decf348179"
+    },
+    "docs/history/P0_DELIVERY.md": {
+      "size": 4314,
+      "sha256": "2bb8ec64459f191bfeccb6c02d6bda97664de772fb1b219d5d7898de8d7549c1"
+    },
+    "docs/history/P1_DELIVERY.md": {
+      "size": 3998,
+      "sha256": "3159b71ddf7ada9f0e213ff06e4e064a311eb9087e5c31cc8e14a33ea09b7643"
+    },
+    "docs/history/P1_FINAL_AUDIT.md": {
+      "size": 2700,
+      "sha256": "d326a72befef6eab3fa26e39c054c0a012e3dd90f5a75a9c15b660b4c60a8e0d"
+    },
+    "docs/history/README.md": {
+      "size": 708,
+      "sha256": "713f9d49f4c7f92bce8966b1ecb64a6ac58ed043bd1dfcab92db74c4a23bd1ae"
+    },
+    "docs/history/README_v1.9_pre_cleanup.md": {
+      "size": 22440,
+      "sha256": "9294321e8c16adb93fc5011b929ac990181dba6a21cc91b7168c30a9531694a1"
+    },
+    "docs/history/REFACTOR_DELIVERY.md": {
+      "size": 4212,
+      "sha256": "0ae046a600a1c842e852702c40d47e87112f51441e0d979709f0f4f324b2c66b"
+    },
+    "docs/history/STAGE_C_DELIVERY.md": {
+      "size": 4389,
+      "sha256": "86b11c73675635c1ecf02d1156321becf256dd484c7d4075695533492f9db6b7"
+    },
+    "docs/history/stageC-earth-validation.png": {
+      "size": 727684,
+      "sha256": "4a0469b261ee9f83c1d5b66e6621a812777305502f0d18f2eb57d77beb1bdbaa"
+    },
+    "docs/monthly-precip-comparison.png": {
+      "size": 153819,
+      "sha256": "c0574b072f814ceb2a1231cb1991920eb2a58e21c1975a07cffd96e8f731d79a"
+    },
+    "docs/mountains_earth_validation.png": {
+      "size": 775570,
+      "sha256": "cc5da3ef5174ffefc638a84dacd314ae33d7b92c34294da957f869d4e8f5b92c"
+    },
+    "docs/MOUNTAINS_ENGINEERING.md": {
+      "size": 3874,
+      "sha256": "50d9367455e58789e0d017ce6e1f488e4554361e64353cda370e4d6a18c44147"
+    },
+    "docs/MOUNTAINS_INTERFACE.md": {
+      "size": 7201,
+      "sha256": "f93cfef24d9a553e347156ae01177a873df56f8713195d3b35de383b08cf2cf4"
+    },
+    "docs/PRINCIPLES.md": {
+      "size": 774,
+      "sha256": "924c0335147aceab4dda1ed78f725fe55740bf46612e7f76202ed68dbdca12ba"
+    },
+    "docs/README.md": {
+      "size": 1780,
+      "sha256": "e9e24e88dfe7da7da84f40b3ca99835615f65475d770438dc78abd7cd19a85ec"
+    },
+    "engine/betts_miller.js": {
+      "size": 6570,
+      "sha256": "7d9fab534bb0ae211b2fd8bcb8f930fae7e39785f54b583b2ff3dd196231fc29"
+    },
+    "engine/coare_flux.js": {
+      "size": 1923,
+      "sha256": "c8700847e6ae4ec0269c922a6c61b8a7b7e3da8bdb0b7c5e8b70125f82646a46"
+    },
+    "engine/hydrology.js": {
+      "size": 4767,
+      "sha256": "b2714ff8a6c274d1ed1ed23fd4d9f97ba0ee44e523152cdf049f46b63a8a7b40"
+    },
+    "engine/model.js": {
+      "size": 105230,
+      "sha256": "9ca556319099c76290ae94b4f0a119daae668c3ec6e213169d1fd5cb5d79f821"
+    },
+    "engine/monthly_core.js": {
+      "size": 47314,
+      "sha256": "36b4717c749c397b754ebea0bd8b1d833594745135c1a32bb60c6dc6dbde2b0a"
+    },
+    "engine/mountain_arrangement.js": {
+      "size": 4511,
+      "sha256": "8c57a318cd969e33356c87e6ada11247a2d31d2d3253a1cffd793d520bfd9d3a"
+    },
+    "engine/mountain_scheme.js": {
+      "size": 13837,
+      "sha256": "f14dac68294a0d21f393d74af860c09bbd8cad321b4abe8347bab57c81b8211f"
+    },
+    "engine/ocean_heat_transport.js": {
+      "size": 1670,
+      "sha256": "7a5bd4d07cf8390ebbffec1ae8d7f4cf7f6e57c762a6261a92cf2abb382ebed6"
+    },
+    "engine/sbm_kernel.js": {
+      "size": 9018,
+      "sha256": "a0d21ec32d7cb65e89219e1388a1bb6f34acbc435d76a9dacd4fcb7b46461e42"
+    },
+    "engine_cli.js": {
+      "size": 17769,
+      "sha256": "5e09242a31eb34fa0bed2518db1e112edfe3701caf1617a5cfe5f297c2768f30"
+    },
+    "examples/earth_280x140/climate_output/climate_meta.json": {
+      "size": 13681,
+      "sha256": "24dded9f0fecb112204327d9673b8185491635e8b0cda6891883f9a61e647926"
+    },
+    "examples/earth_280x140/climate_output/cloud_cover.bin": {
+      "size": 1881600,
+      "sha256": "5dce85de200e99b4d03734783589a51a4cff886f44049b08364c32c192126634"
+    },
+    "examples/earth_280x140/climate_output/ocean_u.bin": {
+      "size": 156800,
+      "sha256": "1d632947fef58cbe438c61fd5dd78403560beab2ad69c99e86bbffe6e734c2cc"
+    },
+    "examples/earth_280x140/climate_output/ocean_v.bin": {
+      "size": 156800,
+      "sha256": "a400b323ff1f53daac150f2536f4ce55749089d9ffff1c7bb67f41c9d872debf"
+    },
+    "examples/earth_280x140/climate_output/precip_monthly_mm.bin": {
+      "size": 1881600,
+      "sha256": "3863af0a53db280a633e440203fde8ffeae9bb00bc47f6be997eeba3bbc72209"
+    },
+    "examples/earth_280x140/climate_output/salinity_psu.bin": {
+      "size": 156800,
+      "sha256": "c0ab398478b2e3d5d30e0e1ccb665420300fedf4ff0583363d3dc51c9390215e"
+    },
+    "examples/earth_280x140/climate_output/snow_water_equivalent_mm.bin": {
+      "size": 1881600,
+      "sha256": "540bda2433334a0691bd7fa6172183528beb2f4e34d0d3e84e901c8acb3f8a63"
+    },
+    "examples/earth_280x140/climate_output/soil_moisture.bin": {
+      "size": 1881600,
+      "sha256": "06e5cb3c5265aeec35618f7bffa735b694ed96be71a73c9170a7323d7da3ff8c"
+    },
+    "examples/earth_280x140/climate_output/sst_monthly_c.bin": {
+      "size": 1881600,
+      "sha256": "bef3cba7d350f987a7ea876f3f83bbcc5933e7284f641cfe91b995da7cb90911"
+    },
+    "examples/earth_280x140/climate_output/temp_monthly_c.bin": {
+      "size": 1881600,
+      "sha256": "ff997d2662fb5f66054a9a367a6cf78bdd269753906cf693d66f5c283b054b98"
+    },
+    "examples/earth_280x140/climate_output/upwelling.bin": {
+      "size": 156800,
+      "sha256": "9fe5a9a5f5d92085fe0a1a8e1dc5f95616347eaaa35fb8fbd2994a177a1fb028"
+    },
+    "examples/earth_280x140/climate_output/wind_u_monthly.bin": {
+      "size": 1881600,
+      "sha256": "c5df38b3a2f51dc00b6d099c6b43c8b4680c4d18fea42649ab2ed678d7e72d81"
+    },
+    "examples/earth_280x140/climate_output/wind_v_monthly.bin": {
+      "size": 1881600,
+      "sha256": "dbbd7892e7a12fc775c868c2cbf9911b3ff4e3d494a0e2adf3c9200e84ede999"
+    },
+    "examples/earth_280x140/dem_engine.bin": {
+      "size": 156800,
+      "sha256": "501d041b36937d19a50fea99e734f31da1d849a7115a47105d4e3fd95b71355f"
+    },
+    "examples/earth_280x140/land_fraction_engine.bin": {
+      "size": 156800,
+      "sha256": "8f5912cabaf9d3006381788cbbdf18a5686cb512b5ddae6d36084761c56c4436"
+    },
+    "examples/earth_280x140/project.json": {
+      "size": 772,
+      "sha256": "2ad5eb5258ac3159dad96fe52304d5810683841f3f8a3437360c67fe9fa041a2"
+    },
+    "examples/earth_280x140/rivers.geojson": {
+      "size": 42,
+      "sha256": "ed778c73ea51338d6576fb5992b189f2b94d9f3d5e199f46c1af520d6b0b3e6c"
+    },
+    "examples/earth_280x140/water_lakes.geojson": {
+      "size": 42,
+      "sha256": "ed778c73ea51338d6576fb5992b189f2b94d9f3d5e199f46c1af520d6b0b3e6c"
+    },
+    "examples/earth_560x280/dem_engine.bin": {
+      "size": 627200,
+      "sha256": "cedcb40727a40327363ace8605a0eeb9d4c58f789e7e30801a49b61d6c52110a"
+    },
+    "examples/earth_560x280/land_fraction_engine.bin": {
+      "size": 627200,
+      "sha256": "065d1f6dd0e7cd2e74d7b940b6c47dbd60622f514c55336de0de495704213f96"
+    },
+    "examples/earth_560x280/project.json": {
+      "size": 564,
+      "sha256": "f0d7529cea27e54cb38fad1d8e9d59a97df1ac2b39d10dea6b8408125d1a0b26"
+    },
+    "examples/earth_560x280/README.md": {
+      "size": 314,
+      "sha256": "1b72b92e688c540686d6aa8c776dd5aa6d8ccf2d5d0e4e995f0c871e88928284"
+    },
+    "examples/README.md": {
+      "size": 585,
+      "sha256": "6827fcbba7060bac7c28a60495971afcf5e28720427e1ba82aa20cfc72f795c2"
+    },
+    "mapping.js": {
+      "size": 21631,
+      "sha256": "1f9111d1892f357bac8ccfb5346d783022d6bacb108da10425e94de2678d90a2"
+    },
+    "package.json": {
+      "size": 626,
+      "sha256": "bbefd680d5dc5f6ae3448cd1a79f64e8a8071d19b279effb1d0ea0d1e49431fa"
+    },
+    "presets.js": {
+      "size": 2492,
+      "sha256": "b5524f7635d4d547b19a2cbf239f329444ea52d93665d285f80345a54cda2afc"
+    },
+    "README.md": {
+      "size": 5835,
+      "sha256": "171f452452b3e9e4958c99eae3c9423aaf4c04bdcc84d7735be6252cd39dcf42"
+    },
+    "rebake.js": {
+      "size": 10767,
+      "sha256": "dd53b4525a7094cc87ff359c76f1d2e9e21aa4d0f99ce1e14a17880703659cea"
+    },
+    "renderer.js": {
+      "size": 27413,
+      "sha256": "00ff9f0e026f77f40e2f6cd3d0ad7ee599c0e3011b4e55a6cc52728f97223dc3"
+    },
+    "reports/current/earth_280x140_monthly_hybrid.json": {
+      "size": 12807,
+      "sha256": "115335227d665db7f905ded36af41da66169077006d42d6d6cac7dabc473da8d"
+    },
+    "reports/current/earth_validation_current.png": {
+      "size": 632651,
+      "sha256": "7040eac52ac41636ebcf810251b9562abfe244b5c028c6d0a13bac5e94f58785"
+    },
+    "reports/current/monthly-precip-comparison.png": {
+      "size": 153819,
+      "sha256": "c0574b072f814ceb2a1231cb1991920eb2a58e21c1975a07cffd96e8f731d79a"
+    },
+    "reports/current/mountains_earth_280x140.json": {
+      "size": 7366,
+      "sha256": "dfeb967783fbae82d1bc34f443d899896446888e9275989f204b17aac6beb6dd"
+    },
+    "reports/current/mountains_earth_validation.png": {
+      "size": 775570,
+      "sha256": "cc5da3ef5174ffefc638a84dacd314ae33d7b92c34294da957f869d4e8f5b92c"
+    },
+    "reports/current/README.md": {
+      "size": 949,
+      "sha256": "4a968d2c8f578218fcea4304f55669964328ac8c572a161f746787c98343abf5"
+    },
+    "reports/current/sbm_8_vs_12_comparison.png": {
+      "size": 59110,
+      "sha256": "b5d7bf83123ea6ed8cd7663b9607a37df7b8c925fbdd6e2c44052871d91e1a67"
+    },
+    "reports/experiments/earth_280x140_v1.9.12_12lev_sbmcloud.json": {
+      "size": 4752,
+      "sha256": "6ced24d72919148bf3235d25843c9e4384bac8eb3fb229bb32c8664fb527215a"
+    },
+    "reports/experiments/earth_280x140_v1.9.27_Qrestore.json": {
+      "size": 13193,
+      "sha256": "aa5928f2b102676bdbc6d332abfafd94118239afbf6a4f93f649e9dfd8fceb95"
+    },
+    "reports/experiments/earth_280x140_v1.9.28_analyticQflux.json": {
+      "size": 13153,
+      "sha256": "db996532b4d49bcc1e60761f3a746b8486e6c921837ccddb497f0ccfad9ab46b"
+    },
+    "reports/experiments/earth_560x280_precip_map.png": {
+      "size": 456972,
+      "sha256": "3198a2b36b5dfa0f0fce884d143889c6fb9141c58766cd5505486abbeb41efe4"
+    },
+    "reports/experiments/earth_validation_v1.9.12_12lev_sbmcloud.png": {
+      "size": 638910,
+      "sha256": "0e286aa7e57b313d8a1e9ba5691b2151e88eb2caeb2ac3f1208bb9e645c90c64"
+    },
+    "reports/experiments/earth_validation_v1.9.27_Qrestore.png": {
+      "size": 638805,
+      "sha256": "ecadf657be521e43e80b85fb3d786f62053c9b5a6417ae4c258c3e42121e6651"
+    },
+    "reports/experiments/earth_validation_v1.9.28_analyticQflux.png": {
+      "size": 634498,
+      "sha256": "d8c3097e44c41def9cd4112bb453878a73f72892b938e94c28cb7929422c8a7a"
+    },
+    "reports/history/earth_physics_validation.json": {
+      "size": 3156,
+      "sha256": "7a7ee6bb2e9a56afc3fb19bd71c36d09c782e038f8d3c1c9dee4f7d54b991941"
+    },
+    "reports/history/earth_physics_validation.png": {
+      "size": 726900,
+      "sha256": "d8fad4a76efcf12f1e1544f99ca3d103a8be293596c7b70a00657d86f0e43fc2"
+    },
+    "reports/history/final-earth-validation.json": {
+      "size": 3154,
+      "sha256": "d25ce1ae813695763599560ecea89eba566647493fef00d2d0bc7fe6ffe662ed"
+    },
+    "reports/history/final-earth-validation.png": {
+      "size": 727684,
+      "sha256": "4a0469b261ee9f83c1d5b66e6621a812777305502f0d18f2eb57d77beb1bdbaa"
+    },
+    "reports/history/p0-earth-validation.json": {
+      "size": 3154,
+      "sha256": "d25ce1ae813695763599560ecea89eba566647493fef00d2d0bc7fe6ffe662ed"
+    },
+    "reports/history/p0-earth-validation.png": {
+      "size": 694582,
+      "sha256": "1fec727d70cbec27606c7b3422b47f154dcd707ecf46c6784fe471decf348179"
+    },
+    "reports/history/README.md": {
+      "size": 621,
+      "sha256": "9afb4dc966bb90ac8fa35d71cf3791a651b3b1ae9abd0e794e06f5bae927ed11"
+    },
+    "reports/history/stageC-earth-validation.json": {
+      "size": 3156,
+      "sha256": "7a7ee6bb2e9a56afc3fb19bd71c36d09c782e038f8d3c1c9dee4f7d54b991941"
+    },
+    "reports/history/stageC-earth-validation.png": {
+      "size": 725236,
+      "sha256": "1e85ba59a22728948b61e96f91cc97388e0a5f3d69c54d6ab173d9fa11916b1d"
+    },
+    "server.js": {
+      "size": 26827,
+      "sha256": "b3d0c5aa358fac5ea132234df93cb834ea375d5fad27ff500a1f816c44281352"
+    },
+    "start.sh": {
+      "size": 76,
+      "sha256": "ebb0e6aca27a45fcbf8f1738ed884820df5ac5b6d9e93bf699cf99e021fac6dd"
+    },
+    "tests/api.test.cjs": {
+      "size": 12149,
+      "sha256": "d3c10202a0b4006386dc51f4b1369f608a9e131fca8a8e9d72d75ca928eefcb5"
+    },
+    "tests/cli.test.cjs": {
+      "size": 6712,
+      "sha256": "e34f31c681bb0ae4d64d1d149b98174932f5e62f4922dcf66f32c1bf518315e0"
+    },
+    "tests/merge.test.cjs": {
+      "size": 14990,
+      "sha256": "0f1479d447b40da1d1eb982f3ba71779f0e3130fc136e97e76f5284dc4ccd9ba"
+    },
+    "tests/mountains.test.cjs": {
+      "size": 13079,
+      "sha256": "159b198421d35c19e2f926330c0292c5af4e4cdbf228bd85f0359b978ebf2316"
+    },
+    "third_party/AUDIT_2027-01-01.md": {
+      "size": 1847,
+      "sha256": "2d2cc3cd4674c41794ce26d692f383a115a2b6e570250cbc81abf68d6d12830c"
+    },
+    "third_party/climlab/LICENSE": {
+      "size": 1083,
+      "sha256": "81ae97ee39e8043bfbfdf13e6c394451382b38bc6fe490c6328e1a5180b65a3b"
+    },
+    "third_party/climlab/NOTICE.md": {
+      "size": 1375,
+      "sha256": "8bf177ba59a4ef69f15aa52a1e4884e5cfba7638067bf350707e7b411611d033"
+    },
+    "third_party/geo-climate-studio/LICENSE": {
+      "size": 1088,
+      "sha256": "099e7fb68514f8c6b9380332fff3712d614e9693bbd27326352ccf5bc6ed61b9"
+    },
+    "third_party/geo-climate-studio/NOTICE.md": {
+      "size": 1405,
+      "sha256": "690028ec011ba2fbd7c18290cdba23f8dbbae076f7c1331541d0e8308f3a5fa6"
+    },
+    "third_party/isca/NOTICE.md": {
+      "size": 503,
+      "sha256": "01010a072543100a29840f606257f8632abb11fbe91d0b33d951c3c961f3296b"
+    },
+    "third_party/jax-gcm/LICENSE": {
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "third_party/jax-gcm/NOTICE.md": {
+      "size": 674,
+      "sha256": "415ebd5997495a39180e0138f56011b872d8c5be5a10ac2548c4e26a41084a24"
+    },
+    "third_party/planet-simulation/LICENSE": {
+      "size": 4445,
+      "sha256": "c19ecaef56fd419f39673a630c29ac7aff0cd2a9cddce4801ef3199e6d89221e"
+    },
+    "third_party/planet-simulation/NOTICE.md": {
+      "size": 1048,
+      "sha256": "0ebe6a69db2806168660c4b33d325840800a2acf7209059255fa3f9aa2377db0"
+    },
+    "third_party/planet-simulation/README.md": {
+      "size": 687,
+      "sha256": "7489988388e288ede4d8dc6c58ed970d28a5cbc70d29931a0534a9a83597e4ce"
+    },
+    "third_party/README.md": {
+      "size": 2825,
+      "sha256": "802db439d0d9a45a51d1c655888fe0d89079eb002d042ef537d7abe4cce989a7"
+    },
+    "tile_pipeline.js": {
+      "size": 10322,
+      "sha256": "23ed31e47072578a003610f4da00687bcbfe1670537964ddc1488b2ddea51f5d"
+    },
+    "tools/bake_highres.js": {
+      "size": 2119,
+      "sha256": "ca24c296ec62e3a7b3367a727e32a4fa8d8f5ad10f5a458e491e35b34001eeb9"
+    },
+    "tools/calibrate_mountains.cjs": {
+      "size": 10070,
+      "sha256": "61179a6ec0e36a54ab25ff48dec5a91bfe674a8abfe54972bc9eb56a67c36731"
+    },
+    "tools/render_mountains_validation.py": {
+      "size": 10962,
+      "sha256": "ad7c08af10ca931ae892987259529100bbd2be505e2f6a304da35071bd58fbc3"
+    },
+    "tools/validate_mountains.cjs": {
+      "size": 10130,
+      "sha256": "aad00cb804f056fec1f1257c1976de031fd763de5d1522035b09bcd9ca4bc1bb"
+    },
+    "web/index.html": {
+      "size": 52525,
+      "sha256": "729d6be8820add62ca766ffea88dfcbb6dea7bef48a4dc90f9eb76844d83c03a"
+    },
+    "worker.js": {
+      "size": 501,
+      "sha256": "b97c54d3bf1d70df560f2855db5e4a1a358c0ff5cf2ecf23f6e2b2afebf7bf79"
+    },
+    "worldsource.js": {
+      "size": 4533,
+      "sha256": "880fde3697ab5365eeeec3f56991891178d9c5bf0f5de205e26e93c91da2a040"
+    },
+    "启动.cmd": {
+      "size": 337,
+      "sha256": "fa3c67069b2663127a67853e80eca613dd2671a04f1249361bb8190363df888a"
+    }
+  }
+}

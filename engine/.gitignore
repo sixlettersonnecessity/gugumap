@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+.venv/
+*.log
+*.tmp
+*.tmp-*
+.DS_Store
+Thumbs.db
+projects/
+screenshots/
+references/
+examples/earth_560x280/climate_output/

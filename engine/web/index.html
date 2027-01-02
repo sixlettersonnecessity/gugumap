@@ -1,0 +1,1067 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geo Climate Studio 2-in-1 · Viewer</title>
+<style>
+:root{--bg:#0b1622;--panel:#122335;--panel2:#182e45;--line:#264764;--text:#e6f0f8;--muted:#8fb0c9;--accent:#4fb4f0;--accent2:#ffd27a;--ok:#6fd49a;--danger:#ff8f8f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:linear-gradient(180deg,#14283d,#0f1f31);border-bottom:1px solid var(--line);flex:0 0 auto}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.4px}
+header h1 span{color:var(--muted);font-weight:400;margin-left:8px;font-size:12px}
+.badge{font-size:12px;color:var(--ok);border:1px solid #2f6f55;background:#123a2c;padding:3px 9px;border-radius:999px}
+#app{display:flex;flex:1;min-height:0}
+#sidebar{width:300px;flex:0 0 auto;overflow-y:auto;padding:10px;background:#0e1c2c;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+.panel h3{margin:0 0 8px 0;font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.6px;text-transform:uppercase}
+.btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 8px;cursor:pointer;transition:all .15s;line-height:1.25;text-align:center}
+button:hover{border-color:#3b76a3;background:#1c3a57}
+button.active{background:#1b5f8f;border-color:#4fb4f0;color:#fff;box-shadow:0 0 0 1px #4fb4f0 inset}
+button.small{padding:5px 8px;font-size:12px}
+.row{display:flex;gap:6px;margin-top:6px}
+.row button{flex:1}
+.tool-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+label.chk{display:flex;align-items:center;gap:7px;font-size:12.5px;margin:5px 0;color:#d3e3f1;cursor:pointer}
+input[type=checkbox]{accent-color:var(--accent)}
+.tool-options{margin-top:8px;padding-top:8px;border-top:1px dashed #2a4a67}
+.tool-options label{display:block;font-size:12px;color:#c7d9e9;margin:6px 0}
+.tool-options input[type=range]{width:100%;accent-color:var(--accent)}
+.hint{font-size:11.5px;color:var(--muted);line-height:1.5;margin:6px 0 0 0}
+.hidden{display:none !important}
+.stats{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;font-size:12px}
+.stats .k{color:var(--muted);white-space:nowrap}
+.stats .v{text-align:right;font-variant-numeric:tabular-nums;word-break:break-word;line-height:1.35}
+.links{display:flex;flex-direction:column;gap:5px}
+.links a{color:#8fd0ff;font-size:12px;text-decoration:none;padding:4px 6px;border:1px solid #24445f;border-radius:6px;background:#12293e}
+.links a:hover{background:#193954}
+#stage{position:relative;flex:1;min-width:0;min-height:0;background:#0c1a28}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,20,32,.82);font-size:14px;color:#cfe3f5;z-index:5}
+.toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:rgba(16,38,58,.96);border:1px solid #3d739b;color:#e8f4ff;padding:8px 14px;border-radius:999px;font-size:12.5px;z-index:10;box-shadow:0 6px 24px rgba(0,0,0,.35);max-width:80%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toast.err{border-color:#9b4a4a;background:rgba(66,24,28,.96);color:#ffd9d9}
+.bar{height:1px;background:var(--line);margin:8px 0}
+.legend{font-size:11px;color:var(--muted);line-height:1.55}
+
+select{background:#182e45;color:#e6f0f8;border:1px solid #264764;border-radius:6px;padding:5px;font:inherit;font-size:12px}
+input[type=text]{background:#182e45;color:#e6f0f8;border:1px solid #264764;border-radius:6px;padding:5px 7px;font:inherit;font-size:12px;width:100%}
+.gen-row{display:block;font-size:12px;color:#c7d9e9;margin:6px 0}
+.gen-row > select,.gen-row > input[type=text]{width:100%;margin-top:4px}
+.param-row{display:grid;grid-template-columns:92px 1fr 46px;gap:4px;align-items:center;font-size:11px;color:#c7d9e9;margin:3px 0}
+.param-row input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.param-row .pv{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+details{margin:6px 0}
+summary{cursor:pointer;color:#9fc6e3;font-size:12px;outline:none}
+
+.modal{position:fixed;inset:0;background:rgba(4,10,18,.72);display:flex;align-items:center;justify-content:center;z-index:30}
+.modal-card{background:#122335;border:1px solid #264764;border-radius:12px;padding:14px;width:310px;box-shadow:0 16px 48px rgba(0,0,0,.5)}
+.modal-card h3{margin:0 0 8px 0;font-size:14px;color:#e6f0f8}
+.modal-card canvas{width:280px;height:280px;border:1px solid #264764;border-radius:6px;display:block;margin-bottom:8px;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<header>
+  <h1>Geo Climate Studio 2-in-1<span>高分辨率编辑 → 映射层 → JS 引擎反向重烘</span></h1>
+  <div class="badge" id="healthBadge">JS 引擎 · 本地可用</div>
+</header>
+<div id="app">
+  <aside id="sidebar">
+    <div class="panel">
+      <h3>地图皮肤</h3>
+      <div id="skinButtons" class="btn-grid"></div>
+    </div>
+    <div class="panel">
+      <h3>世界生成 / 行星参数</h3>
+      <label class="gen-row">世界来源
+        <select id="selSource">
+          <option value="earth">真实地球（ETOPO 560 基准）</option>
+          <option value="procedural">程序化世界（seed + 预设）</option>
+        </select>
+      </label>
+      <label class="gen-row">预设
+        <select id="selPreset"></select>
+      </label>
+      <div class="legend" id="presetBrief" style="margin:4px 0 6px 0"></div>
+      <label class="gen-row">种子
+        <input type="text" id="inpSeed" value="earth" maxlength="80" placeholder="earth / world-42">
+      </label>
+      <details id="paramDetails">
+        <summary>行星参数（展开调整）</summary>
+        <div id="paramGrid"></div>
+      </details>
+      <div class="row">
+        <button id="btnGenerate">生成世界</button>
+        <button id="btnResetWorld">重置地球</button>
+      </div>
+      <div class="row"><button id="btnImportWorld">导入世界存档 JSON</button></div>
+      <input type="file" id="inpImportWorld" accept=".json,application/json" class="hidden">
+      <div class="legend" style="margin-top:6px">从真实地球 DEM 出发，或按种子/预设重新生成程序化世界；修改后自动反向重烘。</div>
+    </div>
+    <div class="panel">
+      <h3>图层叠加</h3>
+      <label class="chk"><input type="checkbox" id="chkGrat" checked> 经纬网（30°）</label>
+      <label class="chk"><input type="checkbox" id="chkStreamlines" checked> 洋流流线（RK2）</label>
+      <label class="chk"><input type="checkbox" id="chkRivers" checked> 矢量河道</label>
+    </div>
+    <div class="panel">
+      <h3>反馈引擎</h3>
+      <label style="display:block;font-size:12px;color:#c7d9e9;margin-bottom:6px;">引擎网格 → 呈现网格 1120×560
+        <select id="selEngine" style="width:100%;margin-top:5px;background:#182e45;color:#e6f0f8;border:1px solid #264764;border-radius:6px;padding:5px;">
+          <option value="140">280×140（快速，约 7–10 s）</option>
+          <option value="280">560×280（精细，约 18–22 s）</option>
+        </select>
+      </label>
+      <div class="legend">高分辨率编辑会面积平均到引擎网格，重算气候/洋流/SST 后再上采样回 1120×560。洋流含海深加权与海岸上升流；云/辐射反馈已接入温度/SST（默认 0.06）；Peel 30 类使用引擎 12 个月场分类。</div>
+    </div>
+    <div class="panel">
+      <h3>交互工具</h3>
+      <div class="tool-row">
+        <button class="tool active" data-tool="pan">浏览</button>
+        <button class="tool" data-tool="sculpt">雕刻</button>
+        <button class="tool" data-tool="river">河道</button>
+      </div>
+      <div class="row">
+        <button id="btnUndo">撤销地形</button>
+        <button id="btnRedo">重做地形</button>
+      </div>
+      <div id="sculptControls" class="tool-options hidden">
+        <label>笔刷半径：<span id="brushRadiusVal">4.0°</span>
+          <input type="range" id="brushRadius" min="1" max="18" step="0.5" value="4"></label>
+        <label>高程增量：<span id="brushDeltaVal">+200 m</span>
+          <input type="range" id="brushDelta" min="-600" max="900" step="20" value="200"></label>
+        <label class="chk"><input type="checkbox" id="chkRecompute" checked disabled> 应用时反向重烘引擎（必需）</label>
+        <p class="hint">左键点击或拖动地表施加高斯笔刷；松开后自动下采样 → JS 引擎重算气候/洋流/SST → 上采样回 1120×560 并重烘四皮肤。</p>
+      </div>
+      <div id="riverControls" class="tool-options hidden">
+        <div class="row"><button id="btnRiverFinish">保存当前河道</button><button id="btnRiverUndo">撤销上一点</button></div>
+        <div class="row"><button id="btnRiverClear">清空当前</button><button id="btnRiverDeleteLast">删除最后一条</button></div>
+        <p class="hint">点击地图添加节点，双击结束；河道保存到 rivers_editable.json，可供海报叠加。</p>
+      </div>
+      <div class="row">
+        <button id="btnResetView">适应窗口</button>
+        <button id="btnZoomIn">＋</button>
+        <button id="btnZoomOut">－</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>场景概览</h3>
+      <div id="stats" class="stats"></div>
+    </div>
+    <div class="panel">
+      <h3>预览与海报</h3>
+      <div id="previewLinks" class="links"></div>
+      <div class="bar"></div>
+      <div class="legend">拖拽平移 · 滚轮缩放 · 双击地图打开 24×24 真实子格预览/逐格画笔编辑。引擎与查看器均不包含任何私有世界观数据。</div>
+    </div>
+  </aside>
+  <main id="stage">
+    <canvas id="map"></canvas>
+    <div id="loading" class="loading"><span id="loadingText">加载场景…</span><button id="btnCancelJob" class="hidden" style="margin-left:10px;padding:4px 10px">取消</button></div>
+    <div id="toast" class="toast hidden"></div>
+  </main>
+</div>
+<div id="localModal" class="modal hidden">
+  <div class="modal-card">
+    <h3>局部 24×24 细格预览</h3>
+    <canvas id="localCanvas" width="24" height="24"></canvas>
+    <div id="localInfo" class="legend" style="margin-bottom:8px"></div>
+    <div class="row"><button id="btnLocalRaise">画笔 +200 m</button><button id="btnLocalLower">画笔 -200 m</button></div>
+    <div class="row"><button id="btnLocalApply">应用子格修改并重烘</button><button id="btnLocalClose">关闭</button></div>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  var canvas = document.getElementById('map');
+  var ctx = canvas.getContext('2d');
+  var stage = document.getElementById('stage');
+  var loading = document.getElementById('loading');
+  var toastEl = document.getElementById('toast');
+  var state = {
+    meta: null, W: 0, H: 0, skin: 'satellite',
+    manifests: {}, manifestLoading: {},
+    tiles: new Map(),
+    streamlines: null, riversDoc: null,
+    view: { scale: 1, ox: 0, oy: 0 },
+    tool: 'pan', drag: null, hover: null,
+    brush: { radius: 4, delta: 200, recompute: true },
+    sculptEdits: [], riverDraft: [], rev: 1, busy: false, dpr: 1,
+    presets: null, defaults: null, params: {}, source: 'earth', seed: 'earth', preset: 'earth', activeJobId: null,
+    needsFit: true
+  };
+  var toastTimer = 0;
+
+  function toast(msg, isErr) {
+    toastEl.textContent = msg;
+    toastEl.classList.toggle('err', !!isErr);
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.add('hidden'); }, 2600);
+  }
+  function setLoading(on) { loading.classList.toggle('hidden', !on); }
+
+  function lonlatToScreen(lon, lat) {
+    var v = state.view;
+    var wx = (lon + 180) / 360 * state.W;
+    var wy = (90 - lat) / 180 * state.H;
+    return [v.ox + wx * v.scale, v.oy + wy * v.scale];
+  }
+  function screenToLonLat(x, y) {
+    var v = state.view;
+    var wx = (x - v.ox) / v.scale;
+    var wy = (y - v.oy) / v.scale;
+    var lon = wx / state.W * 360 - 180;
+    var lat = 90 - wy / state.H * 180;
+    return { lon: lon, lat: lat, inside: lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90 };
+  }
+  function fitView() {
+    if (!state.meta) return;
+    var cw = canvas.clientWidth || 800, ch = canvas.clientHeight || 500;
+    var s = Math.min(cw / state.W, ch / state.H) * 0.93;
+    state.view.scale = s;
+    state.view.ox = (cw - state.W * s) / 2;
+    state.view.oy = (ch - state.H * s) / 2;
+    requestDraw();
+  }
+  function zoomAt(px, py, factor) {
+    var v = state.view;
+    var ns = Math.max(0.15, Math.min(32, v.scale * factor));
+    var wx = (px - v.ox) / v.scale;
+    var wy = (py - v.oy) / v.scale;
+    v.scale = ns;
+    v.ox = px - wx * ns;
+    v.oy = py - wy * ns;
+    requestDraw();
+  }
+  function eventPt(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  var raf = 0;
+  function requestDraw() {
+    if (raf) return;
+    raf = requestAnimationFrame(function(){ raf = 0; draw(); });
+  }
+
+  async function fetchJSON(url, opts) {
+    var r = await fetch(url, opts);
+    var text = await r.text();
+    var j = null;
+    try { j = JSON.parse(text); } catch (e) { j = null; }
+    if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+    return j;
+  }
+
+  var PARAM_SPECS = [
+    { key: 'insolation', label: '日照', min: 0.4, max: 1.5, step: 0.01 },
+    { key: 'tilt', label: '轴倾角°', min: 0, max: 65, step: 0.5 },
+    { key: 'spin', label: '自转', min: 0.2, max: 2, step: 0.02 },
+    { key: 'gravity', label: '重力 g', min: 0.3, max: 2.5, step: 0.05 },
+    { key: 'pressure', label: '气压 atm', min: 0.4, max: 2.5, step: 0.05 },
+    { key: 'greenhouse', label: '温室 τ', min: 0.25, max: 1.2, step: 0.01 },
+    { key: 'ocean', label: '海洋占比', min: 0.02, max: 0.85, step: 0.01 },
+    { key: 'plate', label: '板块活跃', min: 0, max: 1.2, step: 0.02 },
+    { key: 'monsoon', label: '季风', min: 0.4, max: 2, step: 0.02 },
+    { key: 'current', label: '洋流', min: 0.4, max: 2, step: 0.02 },
+    { key: 'radFeedbackK', label: '云辐射反馈', min: 0, max: 0.25, step: 0.01 }
+  ];
+  function updateLoadingText(txt) {
+    var el = document.getElementById('loadingText');
+    if (el) el.textContent = txt;
+  }
+  function setCancelVisible(on) {
+    var b = document.getElementById('btnCancelJob');
+    if (b) b.classList.toggle('hidden', !on);
+  }
+  async function waitJob(jobId, onUpdate) {
+    for (;;) {
+      var j = await fetchJSON('/api/job/' + encodeURIComponent(jobId));
+      if (onUpdate) onUpdate(j);
+      if (j.state === 'done') return j;
+      if (j.state === 'error' || j.state === 'cancelled') {
+        throw new Error(j.error || (j.state === 'cancelled' ? '任务已取消' : '重烘失败'));
+      }
+      await new Promise(function(resolve){ setTimeout(resolve, 300); });
+    }
+  }
+  async function runJobRequest(url, body, label) {
+    if (state.busy) { toast('上一个重烘仍在进行中'); return null; }
+    state.busy = true;
+    setLoading(true); setCancelVisible(true);
+    updateLoadingText(label || '提交重烘任务…');
+    try {
+      var r = await fetchJSON(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      });
+      if (!r.jobId) throw new Error(r.error || 'no jobId');
+      state.activeJobId = r.jobId;
+      var j = await waitJob(r.jobId, function(job){
+        updateLoadingText((job.stage || '重烘中') + ' · ' + Math.round(job.percent || 0) + '%');
+      });
+      state.rev += 1;
+      state.tiles.clear(); state.manifests = {}; state.manifestLoading = {};
+      if (j.meta) state.meta = j.meta;
+      if (j.streamlines) state.streamlines = j.streamlines;
+      renderStats(); renderPreviewLinks(); syncGeneratorUI();
+      if (state.meta && state.skin) ensureManifest(state.skin).then(function(){ requestDraw(); });
+      requestDraw();
+      toast('完成：引擎 ' + (state.meta.engineGrid ? state.meta.engineGrid.width + '×' + state.meta.engineGrid.height : '?') + ' · ' + ((j.elapsedMs || 0) / 1000).toFixed(1) + ' s' + (j.type === 'sculpt' ? ' · 已更新气候/洋流/SST' : ''));
+      return j;
+    } catch (e) {
+      toast('操作失败：' + e.message, true);
+      try { state.meta = await fetchJSON('/api/meta'); renderStats(); syncGeneratorUI(); } catch (_) {}
+      return null;
+    } finally {
+      state.busy = false; state.activeJobId = null;
+      setLoading(false); setCancelVisible(false);
+    }
+  }
+  function renderParamControls() {
+    var box = document.getElementById('paramGrid');
+    if (!box || !state.defaults) return;
+    var html = '';
+    for (var i = 0; i < PARAM_SPECS.length; i++) {
+      var sp = PARAM_SPECS[i];
+      html += '<div class="param-row"><span>' + sp.label + '</span><input type="range" id="p_' + sp.key + '" min="' + sp.min + '" max="' + sp.max + '" step="' + sp.step + '" value="' + (state.params[sp.key] !== undefined ? state.params[sp.key] : (state.defaults[sp.key] !== undefined ? state.defaults[sp.key] : sp.min)) + '"><span class="pv" id="pv_' + sp.key + '"></span></div>';
+    }
+    html += '<label class="chk"><input type="checkbox" id="p_retrograde"> 逆行自转</label>';
+    html += '<label class="chk"><input type="checkbox" id="p_tidalLock"> 潮汐锁定</label>';
+    box.innerHTML = html;
+    for (var j = 0; j < PARAM_SPECS.length; j++) {
+      (function(sp){
+        var el = document.getElementById('p_' + sp.key);
+        var pv = document.getElementById('pv_' + sp.key);
+        function upd(push){
+          var v = Number(el.value);
+          pv.textContent = (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+          if (push) state.params[sp.key] = v;
+        }
+        el.addEventListener('input', function(){ upd(true); });
+        el._sync = upd; upd(false);
+      })(PARAM_SPECS[j]);
+    }
+    var ret = document.getElementById('p_retrograde'), tid = document.getElementById('p_tidalLock');
+    if (ret) ret.addEventListener('change', function(){ state.params.retrograde = ret.checked; });
+    if (tid) tid.addEventListener('change', function(){ state.params.tidalLock = tid.checked; });
+  }
+  function applyParamsToInputs() {
+    if (!state.defaults) return;
+    var p = Object.assign({}, state.defaults, state.params || {});
+    for (var i = 0; i < PARAM_SPECS.length; i++) {
+      var sp = PARAM_SPECS[i];
+      var el = document.getElementById('p_' + sp.key);
+      if (el) { el.value = p[sp.key] !== undefined ? p[sp.key] : state.defaults[sp.key]; if (el._sync) el._sync(false); }
+    }
+    var ret = document.getElementById('p_retrograde'), tid = document.getElementById('p_tidalLock');
+    if (ret) ret.checked = !!p.retrograde;
+    if (tid) tid.checked = !!p.tidalLock;
+    state.params = p;
+  }
+  function collectParams() {
+    var p = Object.assign({}, state.defaults || {});
+    for (var i = 0; i < PARAM_SPECS.length; i++) {
+      var sp = PARAM_SPECS[i];
+      var el = document.getElementById('p_' + sp.key);
+      if (el) p[sp.key] = Number(el.value);
+    }
+    var ret = document.getElementById('p_retrograde'), tid = document.getElementById('p_tidalLock');
+    if (ret) p.retrograde = ret.checked;
+    if (tid) p.tidalLock = tid.checked;
+    return p;
+  }
+  function updatePresetBrief() {
+    var sel = document.getElementById('selPreset');
+    var el = document.getElementById('presetBrief');
+    if (!sel || !el || !state.presets) return;
+    var p = state.presets.find(function(x){ return x.id === sel.value; });
+    el.textContent = p ? p.brief : '';
+  }
+  function syncGeneratorUI() {
+    if (!state.meta) return;
+    var selE = document.getElementById('selEngine');
+    if (selE && state.meta.engineGrid) selE.value = String(state.meta.engineGrid.height);
+    var selS = document.getElementById('selSource');
+    if (selS) selS.value = state.meta.source || state.source || 'earth';
+    var inp = document.getElementById('inpSeed');
+    if (inp) inp.value = state.meta.seed || state.seed || 'earth';
+    var selP = document.getElementById('selPreset');
+    if (selP && state.meta.preset) selP.value = state.meta.preset;
+    state.params = Object.assign({}, state.defaults || {}, state.meta.params || state.params || {});
+    applyParamsToInputs();
+    updatePresetBrief();
+  }
+  function setupGenerator(meta, presetData) {
+    state.presets = presetData.presets || [];
+    state.defaults = presetData.defaults || {};
+    var selP = document.getElementById('selPreset');
+    if (selP) {
+      selP.innerHTML = '';
+      state.presets.forEach(function(p){
+        var o = document.createElement('option'); o.value = p.id; o.textContent = p.name; selP.appendChild(o);
+      });
+      selP.addEventListener('change', function(){
+        var p = state.presets.find(function(x){ return x.id === selP.value; });
+        if (!p) return;
+        state.params = Object.assign({}, state.defaults, p.params || {});
+        applyParamsToInputs(); updatePresetBrief();
+        var selS = document.getElementById('selSource');
+        if (p.params && (('ocean' in p.params) || ('plate' in p.params)) && selS && selS.value === 'earth') selS.value = 'procedural';
+      });
+    }
+    state.source = meta.source || 'earth'; state.seed = meta.seed || 'earth'; state.preset = meta.preset || 'earth';
+    state.params = Object.assign({}, state.defaults, meta.params || {});
+    renderParamControls();
+    syncGeneratorUI();
+  }
+
+  async function ensureManifest(skin) {
+    if (state.manifests[skin]) return state.manifests[skin];
+    var s = state.meta.skins[skin];
+    if (!s) return null;
+    if (!state.manifestLoading[skin]) {
+      state.manifestLoading[skin] = fetchJSON('/assets/' + s.dir + '/manifest.json')
+        .then(function(m){ state.manifests[skin] = m; requestDraw(); return m; });
+    }
+    return state.manifestLoading[skin];
+  }
+
+  function getTile(url) {
+    var t = state.tiles.get(url);
+    if (t) return t;
+    var img = new Image();
+    t = { img: img, loaded: false, failed: false };
+    img.onload = function(){ t.loaded = true; requestDraw(); };
+    img.onerror = function(){ t.failed = true; };
+    img.src = url;
+    state.tiles.set(url, t);
+    return t;
+  }
+
+  function drawTiles(c) {
+    var s = state.meta.skins[state.skin];
+    var man = state.manifests[state.skin];
+    if (!s || !man) return;
+    var levels = man.levels;
+    var keys = Object.keys(levels).map(Number).sort(function(a,b){ return a - b; });
+    var minz = keys[0], maxz = keys[keys.length - 1];
+    var z = Math.round(maxz + Math.log2(Math.max(state.view.scale, 1e-6)));
+    z = Math.max(minz, Math.min(maxz, z));
+    if (!levels[String(z)]) z = maxz;
+    var lv = levels[String(z)];
+    var ts = man.tile_size || 256;
+    var v = state.view;
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    var wx0 = (0 - v.ox) / v.scale, wx1 = (cw - v.ox) / v.scale;
+    var wy0 = (0 - v.oy) / v.scale, wy1 = (ch - v.oy) / v.scale;
+    var fx = lv.width / state.W;
+    var fy = lv.height / state.H;
+    var tx0 = Math.max(0, Math.floor(wx0 * fx / ts));
+    var tx1 = Math.min(lv.nx - 1, Math.floor(wx1 * fx / ts));
+    var ty0 = Math.max(0, Math.floor(wy0 * fy / ts));
+    var ty1 = Math.min(lv.ny - 1, Math.floor(wy1 * fy / ts));
+    for (var tx = tx0; tx <= tx1; tx++) {
+      for (var ty = ty0; ty <= ty1; ty++) {
+        var url = '/assets/' + s.dir + '/' + z + '/' + tx + '/' + ty + '.png?v=' + state.rev;
+        var t = getTile(url);
+        if (!t.loaded) continue;
+        var lx0 = tx * ts, ly0 = ty * ts;
+        var lx1 = Math.min(lv.width, lx0 + ts), ly1 = Math.min(lv.height, ly0 + ts);
+        var wX0 = lx0 / fx, wX1 = lx1 / fx;
+        var wY0 = ly0 / fy, wY1 = ly1 / fy;
+        var sx = v.ox + wX0 * v.scale;
+        var sy = v.oy + wY0 * v.scale;
+        var sw = (wX1 - wX0) * v.scale;
+        var sh = (wY1 - wY0) * v.scale;
+        c.drawImage(t.img, 0, 0, t.img.naturalWidth, t.img.naturalHeight, sx, sy, sw, sh);
+      }
+    }
+  }
+
+  function drawGraticule(c) {
+    c.save();
+    c.lineWidth = 1;
+    c.strokeStyle = 'rgba(224,240,252,0.22)';
+    for (var lon = -180; lon <= 180; lon += 30) {
+      var a = lonlatToScreen(lon, 90), b = lonlatToScreen(lon, -90);
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+    }
+    for (var lat = -60; lat <= 60; lat += 30) {
+      var p = lonlatToScreen(-180, lat), q = lonlatToScreen(180, lat);
+      c.strokeStyle = lat === 0 ? 'rgba(255,224,170,0.42)' : 'rgba(224,240,252,0.22)';
+      c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke();
+    }
+    c.fillStyle = 'rgba(220,238,252,0.62)';
+    c.font = '11px "Segoe UI",sans-serif';
+    var labels = [[-150,'150°W'],[-90,'90°W'],[-30,'30°W'],[30,'30°E'],[90,'90°E'],[150,'150°E']];
+    for (var i = 0; i < labels.length; i++) {
+      var pt = lonlatToScreen(labels[i][0], 86);
+      c.fillText(labels[i][1], pt[0] - 14, Math.max(14, pt[1] - 4));
+    }
+    c.restore();
+  }
+
+  function drawStreamlines(c) {
+    var doc = state.streamlines;
+    if (!doc) return;
+    var lines = doc.streamlines || [];
+    if ((!lines || !lines.length) && doc.features) {
+      lines = doc.features.map(function(f){ return { points: (f.geometry || {}).coordinates || [] }; });
+    }
+    c.save();
+    c.lineWidth = Math.max(0.55, Math.min(1.8, state.view.scale * 0.5));
+    c.strokeStyle = 'rgba(156,222,255,0.60)';
+    c.lineCap = 'round';
+    for (var i = 0; i < lines.length; i++) {
+      var pts = lines[i].points || lines[i].coordinates || [];
+      if (!pts || pts.length < 2) continue;
+      c.beginPath();
+      for (var k = 0; k < pts.length; k++) {
+        var p = pts[k];
+        var q = lonlatToScreen(p[0], p[1]);
+        if (k === 0) c.moveTo(q[0], q[1]); else c.lineTo(q[0], q[1]);
+      }
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function riverWidth(level, ws) {
+    var base = level === 1 ? 3.2 : (level === 2 ? 2.1 : 1.4);
+    return Math.max(1, base * (ws || 1) * Math.max(0.55, Math.min(2.4, state.view.scale)));
+  }
+  function drawRivers(c) {
+    var list = (state.riversDoc && state.riversDoc.rivers) || [];
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    function drawOne(rv, draft) {
+      var p = rv.p || [];
+      if (p.length < 2) return;
+      c.strokeStyle = draft ? 'rgba(255,210,120,0.96)' : 'rgba(72,168,232,0.90)';
+      c.lineWidth = draft ? Math.max(1.4, riverWidth(rv.level || 1, 1)) : riverWidth(rv.level || 2, rv.width_scale || 1);
+      c.beginPath();
+      var pts = [];
+      for (var i = 0; i + 1 < p.length; i += 2) {
+        var q = lonlatToScreen(p[i], p[i + 1]);
+        pts.push(q);
+        if (i === 0) c.moveTo(q[0], q[1]); else c.lineTo(q[0], q[1]);
+      }
+      c.stroke();
+      if (draft || state.view.scale > 2.4) {
+        c.fillStyle = draft ? '#ffd27a' : 'rgba(170,222,255,0.9)';
+        for (var j = 0; j < pts.length; j++) {
+          c.beginPath(); c.arc(pts[j][0], pts[j][1], draft ? 3.2 : 1.9, 0, Math.PI * 2); c.fill();
+        }
+      }
+    }
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && !list[i].hidden) drawOne(list[i], false);
+    }
+    if (state.riverDraft.length >= 2) {
+      drawOne({ p: state.riverDraft, level: 1, width_scale: 1 }, true);
+    } else if (state.riverDraft.length >= 1) {
+      var q = lonlatToScreen(state.riverDraft[0], state.riverDraft[1]);
+      c.fillStyle = '#ffd27a';
+      c.beginPath(); c.arc(q[0], q[1], 4, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+  }
+
+  function drawBrush(c) {
+    if (state.tool !== 'sculpt' || !state.hover) return;
+    var pt = state.hover;
+    var rad = state.brush.radius / 360 * state.W * state.view.scale;
+    var pos = state.brush.delta >= 0;
+    c.save();
+    c.beginPath();
+    c.arc(pt.x, pt.y, Math.max(3, rad), 0, Math.PI * 2);
+    c.fillStyle = pos ? 'rgba(255,214,120,0.14)' : 'rgba(114,198,255,0.16)';
+    c.strokeStyle = pos ? 'rgba(255,218,128,0.88)' : 'rgba(120,206,255,0.9)';
+    c.lineWidth = 1.4;
+    c.fill();
+    c.stroke();
+    if (state.drag) {
+      c.font = '11px "Segoe UI",sans-serif';
+      c.fillStyle = 'rgba(255,240,210,0.92)';
+      c.fillText('预览 · 松开后重烘', pt.x + Math.max(8, rad) + 6, pt.y - 8);
+    }
+    c.beginPath();
+    c.moveTo(pt.x - 5, pt.y); c.lineTo(pt.x + 5, pt.y);
+    c.moveTo(pt.x, pt.y - 5); c.lineTo(pt.x, pt.y + 5);
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+  }
+
+  var localState = { lon: 0, lat: 0, data: null, deltas: null, mode: 200 };
+  function drawLocalPreview() {
+    var d = localState.data, dl = localState.deltas;
+    if (!d || !dl) return;
+    var cv = document.getElementById('localCanvas'), cc = cv.getContext('2d');
+    var img = cc.createImageData(d.size, d.size);
+    var vals = [], mn = 1e9, mx = -1e9;
+    for (var i = 0; i < d.cells.length; i++) { var v = d.cells[i] + dl[i]; vals.push(v); if (v < mn) mn = v; if (v > mx) mx = v; }
+    var span = Math.max(100, mx - mn);
+    for (var j = 0; j < vals.length; j++) {
+      var val = vals[j], t = Math.max(0, Math.min(1, (val - mn) / span));
+      var col = val <= 0 ? [16, 36, 60] : [Math.round(50 + 190 * t), Math.round(70 + 150 * t), Math.round(50 + 120 * t)];
+      if (dl[j] > 0) col = [Math.round(col[0] * 0.6 + 255 * 0.4), Math.round(col[1] * 0.6 + 190 * 0.4), Math.round(col[2] * 0.6), 255];
+      if (dl[j] < 0) col = [Math.round(col[0] * 0.6), Math.round(col[1] * 0.6 + 80 * 0.4), Math.round(col[2] * 0.6 + 255 * 0.4)];
+      img.data[j * 4] = col[0]; img.data[j * 4 + 1] = col[1]; img.data[j * 4 + 2] = col[2]; img.data[j * 4 + 3] = 255;
+    }
+    cc.putImageData(img, 0, 0);
+  }
+  async function openLocal(lon, lat) {
+    try {
+      var d = await fetchJSON('/api/local?lon=' + encodeURIComponent(lon) + '&lat=' + encodeURIComponent(lat));
+      localState = { lon: lon, lat: lat, data: d, deltas: new Float32Array(d.size * d.size), mode: 200 };
+      drawLocalPreview();
+      var changed = 0;
+      document.getElementById('localInfo').textContent = '子格 ' + d.size + '×' + d.size + '（真实高分辨率单元）· 中心高程 ' + d.cells[12 * d.size + 12] + ' m · 点击格子修改，再应用重烘';
+      document.getElementById('localModal').classList.remove('hidden');
+    } catch (e) { toast('局部细格读取失败：' + e.message, true); }
+  }
+  function closeLocal() { document.getElementById('localModal').classList.add('hidden'); }
+  function applyLocalPatch() {
+    if (!localState.data) return;
+    var d = localState.data;
+    var any = false; for (var i = 0; i < localState.deltas.length; i++) if (localState.deltas[i]) { any = true; break; }
+    if (!any) { toast('还没有修改任何子格：先点击 24×24 小格', true); return; }
+    var payload = { originX: d.originX, originY: d.originY, deltas: Array.from(localState.deltas) };
+    closeLocal();
+    runJobRequest('/api/local/patch', payload, '应用 24×24 子格 patch → Mapping 下采样 → JS 引擎重烘…');
+  }
+  function localBrush() { /* legacy no-op: per-cell editing is handled by canvas clicks + applyLocalPatch */ }
+
+  function draw() {
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = '#0c1a28';
+    ctx.fillRect(0, 0, cw, ch);
+    if (!state.meta) return;
+    var v = state.view;
+    ctx.fillStyle = '#102436';
+    ctx.fillRect(v.ox, v.oy, state.W * v.scale, state.H * v.scale);
+    drawTiles(ctx);
+    if (document.getElementById('chkGrat').checked) drawGraticule(ctx);
+    if (document.getElementById('chkStreamlines').checked) drawStreamlines(ctx);
+    if (document.getElementById('chkRivers').checked) drawRivers(ctx);
+    drawBrush(ctx);
+    ctx.strokeStyle = 'rgba(150,192,224,0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(v.ox, v.oy, state.W * v.scale, state.H * v.scale);
+  }
+
+  function renderStats() {
+    var el = document.getElementById('stats');
+    el.innerHTML = '';
+    var stats = (state.meta && state.meta.stats) || {};
+    var oc = stats.ocean || {};
+    var rows = [];
+    if (state.meta) rows.push(['呈现网格', state.W + ' × ' + state.H]);
+    if (state.meta && state.meta.engineGrid) rows.push(['反馈引擎', state.meta.engineGrid.width + ' × ' + state.meta.engineGrid.height]);
+    if (state.meta && state.meta.mappingVersion) rows.push(['映射版本', state.meta.mappingVersion]);
+    if (stats.MAT_land_mean !== undefined) rows.push(['陆地年均温', Number(stats.MAT_land_mean).toFixed(1) + ' °C']);
+    if (stats.MAP_land_mean !== undefined) rows.push(['陆地年降水', Math.round(stats.MAP_land_mean) + ' mm']);
+    if (stats.koppen_class_count !== undefined) rows.push(['柯本类别', stats.koppen_class_count + ' / 30']);
+    if (stats.koppen_shares_pct) {
+      var top = Object.keys(stats.koppen_shares_pct).slice(0, 3).map(function(k){
+        return k + ' ' + Number(stats.koppen_shares_pct[k]).toFixed(1) + '%';
+      });
+      if (top.length) rows.push(['主要气候', top.join(' · ')]);
+    }
+    if (oc.wbc_to_ebc_speed_ratio !== undefined) rows.push(['西/东边界流', Number(oc.wbc_to_ebc_speed_ratio).toFixed(2) + '×']);
+    if (oc.land_speed_max_ms !== undefined) rows.push(['陆地流速', Number(oc.land_speed_max_ms).toFixed(3) + ' m/s']);
+    var sl = (state.streamlines && state.streamlines.streamlines) || [];
+    if (sl.length) rows.push(['洋流流线', sl.length + ' 条']);
+    var rivers = (state.riversDoc && state.riversDoc.rivers) || [];
+    rows.push(['矢量河道', rivers.length + ' 条']);
+    rows.push(['重烘次数', String((state.meta && state.meta.sculpt_render_count) || 0)]);
+    for (var i = 0; i < rows.length; i++) {
+      var k = document.createElement('div'); k.className = 'k'; k.textContent = rows[i][0];
+      var v = document.createElement('div'); v.className = 'v'; v.textContent = rows[i][1];
+      el.appendChild(k); el.appendChild(v);
+    }
+  }
+
+  function renderPreviewLinks() {
+    var el = document.getElementById('previewLinks');
+    el.innerHTML = '';
+    var previews = (state.meta && state.meta.previews) || {};
+    var labels = { overview: '四皮肤总览', poster: '罗宾逊海报', legend: '图例', diff: '地形前后差异', currents: '洋流流线图' };
+    var order = ['overview', 'poster', 'legend', 'diff', 'currents'];
+    for (var i = 0; i < order.length; i++) {
+      var key = order[i];
+      var rel = previews[key];
+      if (!rel) continue;
+      var a = document.createElement('a');
+      a.href = '/assets/' + rel + '?v=' + state.rev;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = labels[key] || key;
+      el.appendChild(a);
+    }
+    var skins = Object.keys((state.meta && state.meta.skins) || {});
+    for (var j = 0; j < skins.length; j++) {
+      var s = state.meta.skins[skins[j]];
+      if (!s || !s.preview) continue;
+      var a2 = document.createElement('a');
+      a2.href = '/assets/' + s.preview + '?v=' + state.rev;
+      a2.target = '_blank';
+      a2.rel = 'noopener';
+      a2.textContent = s.label + ' 预览';
+      el.appendChild(a2);
+    }
+    var exports = [['导出：高度图 PNG', '/api/export/heightmap.png'], ['导出：河流 GeoJSON', '/api/export/rivers.geojson'], ['导出：世界存档 JSON', '/api/export/world.json']];
+    for (var eidx = 0; eidx < exports.length; eidx++) {
+      var ea = document.createElement('a');
+      ea.href = exports[eidx][1]; ea.target = '_blank'; ea.rel = 'noopener'; ea.textContent = exports[eidx][0];
+      el.appendChild(ea);
+    }
+  }
+
+  function updateSkinButtons() {
+    var box = document.getElementById('skinButtons');
+    var buttons = box.querySelectorAll('button');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].classList.toggle('active', buttons[i].dataset.skin === state.skin);
+    }
+  }
+  function buildSkinButtons() {
+    var box = document.getElementById('skinButtons');
+    box.innerHTML = '';
+    var skins = state.meta.skins || {};
+    var order = ['satellite', 'hypsometric', 'white', 'koppen'];
+    var keys = order.filter(function(k){ return skins[k]; });
+    Object.keys(skins).forEach(function(k){ if (keys.indexOf(k) < 0) keys.push(k); });
+    keys.forEach(function(key){
+      var b = document.createElement('button');
+      b.dataset.skin = key;
+      b.textContent = skins[key].label || key;
+      b.addEventListener('click', function(){
+        state.skin = key;
+        updateSkinButtons();
+        ensureManifest(key).then(function(){ requestDraw(); }).catch(function(e){ toast(e.message, true); });
+        requestDraw();
+      });
+      box.appendChild(b);
+    });
+    if (keys.length && !skins[state.skin]) state.skin = keys[0];
+    updateSkinButtons();
+  }
+
+  function setTool(t) {
+    state.tool = t;
+    var btns = document.querySelectorAll('.tool');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].dataset.tool === t);
+    }
+    document.getElementById('sculptControls').classList.toggle('hidden', t !== 'sculpt');
+    document.getElementById('riverControls').classList.toggle('hidden', t !== 'river');
+    canvas.style.cursor = t === 'pan' ? 'grab' : (t === 'sculpt' ? 'crosshair' : 'cell');
+    requestDraw();
+  }
+
+  function addSculptEdit(pt) {
+    var ll = screenToLonLat(pt.x, pt.y);
+    if (!ll.inside) return;
+    state.sculptEdits.push({
+      lon: Number(ll.lon.toFixed(4)),
+      lat: Number(ll.lat.toFixed(4)),
+      delta_m: state.brush.delta,
+      radius_deg: state.brush.radius
+    });
+  }
+  async function applySculpt() {
+    var edits = state.sculptEdits.slice();
+    state.sculptEdits = [];
+    if (!edits.length || state.busy) return;
+    await runJobRequest('/api/sculpt', { edits: edits, recompute: true }, '高分辨率雕刻 → Mapping 下采样 → JS 引擎重算气候/洋流/SST…');
+  }
+
+  function addRiverPoint(pt) {
+    var ll = screenToLonLat(pt.x, pt.y);
+    if (!ll.inside) return;
+    var n = state.riverDraft.length;
+    if (n >= 2) {
+      var last = lonlatToScreen(state.riverDraft[n - 2], state.riverDraft[n - 1]);
+      if (Math.hypot(last[0] - pt.x, last[1] - pt.y) < 5) return;
+    }
+    state.riverDraft.push(Number(ll.lon.toFixed(4)), Number(ll.lat.toFixed(4)));
+    requestDraw();
+  }
+  function currentRivers() {
+    return ((state.riversDoc && state.riversDoc.rivers) || []).slice();
+  }
+  async function saveRivers(list, msg) {
+    var res = await fetchJSON('/api/rivers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rivers: list })
+    });
+    state.riversDoc = { schema: 'geo-climate-rivers-v1', rivers: JSON.parse(JSON.stringify(list)) };
+    renderStats();
+    toast(msg || ('已保存 ' + res.count + ' 条河道'));
+    requestDraw();
+  }
+  async function finishRiver() {
+    if (state.riverDraft.length < 4) { toast('至少需要两个节点才能保存河道', true); return; }
+    var list = currentRivers();
+    list.push({
+      id: 'r' + Date.now(),
+      name: '自定义河道 ' + (list.length + 1),
+      level: 1, width_scale: 1.0,
+      p: state.riverDraft.slice(), hidden: false
+    });
+    try {
+      await saveRivers(list, '当前河道已保存');
+      state.riverDraft = [];
+      requestDraw();
+    } catch (e) { toast('保存失败：' + e.message, true); }
+  }
+
+  function bindUI() {
+    var toolBtns = document.querySelectorAll('.tool');
+    for (var i = 0; i < toolBtns.length; i++) {
+      toolBtns[i].addEventListener('click', function(){ setTool(this.dataset.tool); });
+    }
+    var br = document.getElementById('brushRadius');
+    var bd = document.getElementById('brushDelta');
+    function syncBrush() {
+      state.brush.radius = Number(br.value);
+      state.brush.delta = Number(bd.value);
+      state.brush.recompute = document.getElementById('chkRecompute').checked;
+      document.getElementById('brushRadiusVal').textContent = state.brush.radius.toFixed(1) + '°';
+      document.getElementById('brushDeltaVal').textContent = (state.brush.delta >= 0 ? '+' : '') + state.brush.delta + ' m';
+      requestDraw();
+    }
+    br.addEventListener('input', syncBrush);
+    bd.addEventListener('input', syncBrush);
+    document.getElementById('chkRecompute').addEventListener('change', syncBrush);
+    syncBrush();
+    var selEngine = document.getElementById('selEngine');
+    if (selEngine) {
+      selEngine.addEventListener('change', async function(){
+        var old = state.meta && state.meta.engineGrid ? state.meta.engineGrid.height : 140;
+        await runJobRequest('/api/resolution', { engineHeight: Number(selEngine.value) }, '切换反馈引擎网格并重烘…');
+        if (state.meta && state.meta.engineGrid && Number(selEngine.value) !== state.meta.engineGrid.height) selEngine.value = String(state.meta.engineGrid.height);
+      });
+    }
+    var btnUndo = document.getElementById('btnUndo');
+    if (btnUndo) btnUndo.addEventListener('click', function(){ runJobRequest('/api/undo', {}, '撤销地形并重烘…'); });
+    var btnRedo = document.getElementById('btnRedo');
+    if (btnRedo) btnRedo.addEventListener('click', function(){ runJobRequest('/api/redo', {}, '重做地形并重烘…'); });
+    var btnGen = document.getElementById('btnGenerate');
+    if (btnGen) btnGen.addEventListener('click', async function(){
+      var source = document.getElementById('selSource').value;
+      var preset = document.getElementById('selPreset').value;
+      var seed = document.getElementById('inpSeed').value.trim() || (source === 'earth' ? 'earth' : 'world');
+      var params = collectParams();
+      var j = await runJobRequest('/api/generate', { source: source, preset: preset, seed: seed, params: params }, '生成新世界并重烘（' + source + ' · ' + seed + '）…');
+      if (j) { state.source = source; state.seed = seed; state.preset = preset; }
+    });
+    var btnResetWorld = document.getElementById('btnResetWorld');
+    if (btnResetWorld) btnResetWorld.addEventListener('click', async function(){
+      await runJobRequest('/api/reset', {}, '重置为初始地球并重烘…');
+    });
+    var btnImportWorld = document.getElementById('btnImportWorld');
+    var inpImportWorld = document.getElementById('inpImportWorld');
+    if (btnImportWorld && inpImportWorld) {
+      btnImportWorld.addEventListener('click', function(){ inpImportWorld.click(); });
+      inpImportWorld.addEventListener('change', async function(){
+        var f = inpImportWorld.files && inpImportWorld.files[0];
+        inpImportWorld.value = '';
+        if (!f) return;
+        try {
+          var doc = JSON.parse(await f.text());
+          await runJobRequest('/api/import', doc, '导入世界存档并重烘…');
+        } catch (e) { toast('导入失败：' + e.message, true); }
+      });
+    }
+    var btnCancel = document.getElementById('btnCancelJob');
+    if (btnCancel) btnCancel.addEventListener('click', async function(){
+      if (!state.activeJobId) return;
+      try { await fetchJSON('/api/job/' + encodeURIComponent(state.activeJobId) + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); toast('已请求取消当前重烘'); }
+      catch (e) { toast('取消失败：' + e.message, true); }
+    });
+    document.getElementById('btnResetView').addEventListener('click', fitView);
+    document.getElementById('btnZoomIn').addEventListener('click', function(){
+      zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.35);
+    });
+    document.getElementById('btnZoomOut').addEventListener('click', function(){
+      zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / 1.35);
+    });
+    document.getElementById('btnRiverFinish').addEventListener('click', finishRiver);
+    document.getElementById('btnRiverUndo').addEventListener('click', function(){
+      if (state.riverDraft.length >= 2) { state.riverDraft.pop(); state.riverDraft.pop(); requestDraw(); }
+    });
+    document.getElementById('btnRiverClear').addEventListener('click', function(){
+      state.riverDraft = [];
+      requestDraw();
+    });
+    document.getElementById('btnRiverDeleteLast').addEventListener('click', async function(){
+      var list = currentRivers();
+      if (!list.length) { toast('没有已保存的河道'); return; }
+      list.pop();
+      try { await saveRivers(list, '已删除最后一条河道'); } catch (e) { toast(e.message, true); }
+    });
+
+    canvas.addEventListener('pointerdown', function(e){
+      if (!state.meta) return;
+      canvas.setPointerCapture(e.pointerId);
+      var pt = eventPt(e);
+      if (state.tool === 'pan') {
+        state.drag = { type: 'pan', x: pt.x, y: pt.y };
+        canvas.style.cursor = 'grabbing';
+      } else if (state.tool === 'sculpt') {
+        state.drag = { type: 'sculpt', x: pt.x, y: pt.y };
+        state.sculptEdits = [];
+        addSculptEdit(pt);
+      }
+    });
+    canvas.addEventListener('pointermove', function(e){
+      var pt = eventPt(e);
+      if (state.tool === 'sculpt') {
+        state.hover = pt;
+        requestDraw();
+      }
+      if (!state.drag) return;
+      if (state.drag.type === 'pan') {
+        var dx = pt.x - state.drag.x, dy = pt.y - state.drag.y;
+        state.view.ox += dx; state.view.oy += dy;
+        state.drag.x = pt.x; state.drag.y = pt.y;
+        requestDraw();
+      } else if (state.drag.type === 'sculpt') {
+        var d = Math.hypot(pt.x - state.drag.x, pt.y - state.drag.y);
+        if (d >= 12) {
+          addSculptEdit(pt);
+          state.drag.x = pt.x; state.drag.y = pt.y;
+        }
+      }
+    });
+    function endPointer() {
+      if (!state.drag) return;
+      var d = state.drag;
+      state.drag = null;
+      if (d.type === 'pan') canvas.style.cursor = state.tool === 'pan' ? 'grab' : canvas.style.cursor;
+      if (d.type === 'sculpt') applySculpt();
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('pointerleave', function(){
+      state.hover = null;
+      if (state.tool === 'sculpt') requestDraw();
+    });
+    canvas.addEventListener('wheel', function(e){
+      e.preventDefault();
+      var pt = eventPt(e);
+      zoomAt(pt.x, pt.y, Math.exp(-e.deltaY * 0.0014));
+    }, { passive: false });
+    canvas.addEventListener('click', function(e){
+      if (state.tool !== 'river') return;
+      addRiverPoint(eventPt(e));
+    });
+    canvas.addEventListener('dblclick', function(e){
+      if (state.tool !== 'river') return;
+      e.preventDefault();
+      finishRiver();
+    });
+    window.addEventListener('keydown', function(e){
+      if (e.key === 'Escape') {
+        if (state.drag) { state.drag = null; state.sculptEdits = []; }
+        if (state.riverDraft.length) { state.riverDraft = []; requestDraw(); }
+      }
+    });
+    canvas.addEventListener('dblclick', function(e){
+      if (state.tool === 'sculpt' || state.tool === 'pan') {
+        var ll = screenToLonLat(eventPt(e).x, eventPt(e).y);
+        if (ll.inside) openLocal(ll.lon, ll.lat);
+      }
+    });
+    var bRaise = document.getElementById('btnLocalRaise');
+    if (bRaise) bRaise.addEventListener('click', function(){ localState.mode = 200; if (localState.data) document.getElementById('localInfo').textContent = '当前画笔 +200 m / 子格：点击 24×24 小格累加'; });
+    var bLower = document.getElementById('btnLocalLower');
+    if (bLower) bLower.addEventListener('click', function(){ localState.mode = -200; if (localState.data) document.getElementById('localInfo').textContent = '当前画笔 -200 m / 子格：点击 24×24 小格累减'; });
+    var bApplyLocal = document.getElementById('btnLocalApply');
+    if (bApplyLocal) bApplyLocal.addEventListener('click', applyLocalPatch);
+    var bClose = document.getElementById('btnLocalClose');
+    if (bClose) bClose.addEventListener('click', closeLocal);
+    var localCv = document.getElementById('localCanvas');
+    if (localCv) localCv.addEventListener('click', function(e){
+      if (!localState.data) return;
+      var r = localCv.getBoundingClientRect();
+      var col = Math.min(23, Math.max(0, Math.floor((e.clientX - r.left) / r.width * 24)));
+      var row = Math.min(23, Math.max(0, Math.floor((e.clientY - r.top) / r.height * 24)));
+      var idx = row * 24 + col;
+      localState.deltas[idx] += localState.mode;
+      drawLocalPreview();
+      var n = 0; for (var k = 0; k < localState.deltas.length; k++) if (localState.deltas[k]) n++;
+      document.getElementById('localInfo').textContent = '已修改 ' + n + ' 个子格 · 当前 (' + col + ',' + row + ') Δ=' + localState.deltas[idx] + ' m · 点击“应用子格修改并重烘”提交';
+    });
+    window.addEventListener('resize', resizeCanvas);
+    if (window.ResizeObserver) {
+      new ResizeObserver(resizeCanvas).observe(stage);
+    }
+  }
+
+  function resizeCanvas() {
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+    state.dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(cw * state.dpr);
+    canvas.height = Math.round(ch * state.dpr);
+    if (state.meta && state.needsFit) {
+      fitView();
+      state.needsFit = false;
+    }
+    requestDraw();
+  }
+
+  async function init() {
+    bindUI();
+    try {
+      var pair = await Promise.all([fetchJSON('/api/meta'), fetchJSON('/api/presets')]);
+      var meta = pair[0], presetData = pair[1];
+      state.meta = meta;
+      state.W = Number((meta.grid || {}).width) || 0;
+      state.H = Number((meta.grid || {}).height) || 0;
+      if (!state.W || !state.H) throw new Error('terrain_meta.json 缺少 grid 尺寸');
+      var selEngineInit = document.getElementById('selEngine');
+      if (selEngineInit && meta.engineGrid) selEngineInit.value = String(meta.engineGrid.height);
+      state.skin = (meta.skins && meta.skins.satellite) ? 'satellite' : Object.keys(meta.skins || {})[0];
+      buildSkinButtons();
+      setupGenerator(meta, presetData);
+      resizeCanvas();
+      fitView();
+      state.needsFit = false;
+      renderStats();
+      renderPreviewLinks();
+      var tasks = [];
+      tasks.push(fetchJSON('/api/streamlines').then(function(d){ state.streamlines = d; renderStats(); requestDraw(); })
+        .catch(function(){ state.streamlines = null; }));
+      tasks.push(fetchJSON('/api/rivers').then(function(d){ state.riversDoc = d || { rivers: [] }; renderStats(); requestDraw(); })
+        .catch(function(){ state.riversDoc = { rivers: [] }; }));
+      if (state.skin) tasks.push(ensureManifest(state.skin).catch(function(e){ toast(e.message, true); }));
+      await Promise.all(tasks);
+      setLoading(false);
+      requestDraw();
+    } catch (e) {
+      setLoading(false);
+      toast('加载失败：' + e.message, true);
+      document.getElementById('loading').classList.remove('hidden');
+      document.getElementById('loading').textContent = '场景加载失败：' + e.message;
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

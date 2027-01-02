@@ -1,0 +1,12 @@
+{
+  "purpose": "Earth mountain real-data reference for terrain arrangement calibration",
+  "sources": [
+    {"name": "ETOPO 2022 30 arc-second subset", "file": "etopo2022_30s_subset.csv", "use": "real Earth mountain/belt elevation distribution, ridge width/height statistics"},
+    {"name": "WorldClim 2.1 10m elevation", "file": "wc2.1_10m_elev.zip", "use": "cross-check land elevation statistics"}
+  ],
+  "current_grid_files": ["data/earth-280x140-1991-2020.json (elevation, landFraction)", "data/earth-560x280.json (elevation, landFraction)"],
+  "calibration_file": "data/earth_mountains/earth_mountain_belt_fit.json",
+  "calibration_tool": "tools/calibrate_mountains.cjs",
+  "calibration_outputs": ["halfWidthKm(peakHeightM) log-log regression", "default peak height", "ETOPO slope quantile", "profile exponent", "plateau fraction"],
+  "principle": "Earth real data calibrate procedural mountain rules; procedural worlds never reuse Earth elevation field directly"
+}

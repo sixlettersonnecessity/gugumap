@@ -1,0 +1,425 @@
+{
+  "schema": "uuz-current-validation-v1",
+  "version": "1.9.27-coare-bulk-flux",
+  "grid": [
+    280,
+    140
+  ],
+  "validated_at": "2027-01-01 (1991-2020 unified)",
+  "model_state": "v1.9.1 monthly hybrid: 15% prognostic PW core + 85% fast two-season physical precipitation climatology; monthly coupling 2 rounds; SBM module standalone not default COARE-style Monin-Obukhov stability bulk SH/LH added (coare_flux.js); sstEnergyBudget passed 6.5e-6 J/m2. Qtransport remains closure residual; COARE LH not yet linked to water evaporation E.",
+  "observations": {
+    "temperature_precip": "1991-2020 unified: NCEP/NCAR air.sig995.mon.ltm.1991-2020 (surface air temperature) + NOAA CMAP precip.mon.ltm.1991-2020 (mm/day x days)",
+    "wind": "NCEP 1991-2020",
+    "sst": "HadISST 1991-2020"
+  },
+  "metrics": {
+    "temp_annual": {
+      "pred_mean": 9.561,
+      "obs_mean": 9.571,
+      "bias": -0.01,
+      "rmse": 6.238,
+      "corr": 0.9459
+    },
+    "temp_jan": {
+      "pred_mean": 4.702,
+      "obs_mean": 4.177,
+      "bias": 0.525,
+      "rmse": 9.416,
+      "corr": 0.87
+    },
+    "temp_jul": {
+      "pred_mean": 14.04,
+      "obs_mean": 15.136,
+      "bias": -1.097,
+      "rmse": 4.998,
+      "corr": 0.9678
+    },
+    "precip_annual": {
+      "pred_mean": 749.996,
+      "obs_mean": 716.435,
+      "bias": 33.561,
+      "rmse": 1659.316,
+      "corr": 0.2839
+    },
+    "precip_jan": {
+      "pred_mean": 797.427,
+      "obs_mean": 706.561,
+      "bias": 90.867,
+      "rmse": 1927.74,
+      "corr": 0.1873
+    },
+    "precip_jul": {
+      "pred_mean": 789.0,
+      "obs_mean": 829.793,
+      "bias": -40.793,
+      "rmse": 1932.48,
+      "corr": 0.1248
+    },
+    "wind_u_annual": {
+      "pred_mean": -0.415,
+      "obs_mean": -0.273,
+      "bias": -0.142,
+      "rmse": 2.767,
+      "corr": 0.7271
+    },
+    "wind_v_annual": {
+      "pred_mean": 0.093,
+      "obs_mean": 0.119,
+      "bias": -0.026,
+      "rmse": 2.803,
+      "corr": 0.2326
+    },
+    "wind_speed_mean": 3.711,
+    "wind_speed_obs": 3.631,
+    "sst_annual": {
+      "pred_mean": 18.227,
+      "obs_mean": 18.409,
+      "bias": -0.182,
+      "rmse": 2.416,
+      "corr": 0.9714
+    },
+    "sst_jan": {
+      "pred_mean": 18.386,
+      "obs_mean": 18.419,
+      "bias": -0.033,
+      "rmse": 2.55,
+      "corr": 0.9674
+    },
+    "sst_jul": {
+      "pred_mean": 18.046,
+      "obs_mean": 18.42,
+      "bias": -0.374,
+      "rmse": 2.905,
+      "corr": 0.9583
+    },
+    "sst_amp": {
+      "pred_mean": -0.34,
+      "obs_mean": 0.001,
+      "bias": -0.341,
+      "rmse": 2.422,
+      "corr": 0.8063
+    }
+  },
+  "diagnostics": {
+    "radiativeBalance": {
+      "iterations": 2,
+      "maxResidualK": 0.00021966529565944914,
+      "converged": true
+    },
+    "monthlyCoupling": {
+      "iterations": 15,
+      "maxResidualK": 0.09950079476476545,
+      "tolK": 0.1,
+      "converged": true,
+      "method": "anderson"
+    },
+    "monsoonFeedback": {
+      "iterations": 1,
+      "maxDeltaU": 0.29491424560546875,
+      "maxDeltaPrecip": 0.1379937926049989,
+      "converged": true
+    },
+    "oceanMetrics": {
+      "landMaxSpeed": 0,
+      "westBoundaryMeanMs": 0.06600312128667958,
+      "eastBoundaryMeanMs": 0.07528322284496176,
+      "westEastRatio": 0.8767308145482344,
+      "riverSalinityCoupled": true,
+      "riverOceanCells": 1717,
+      "solver": "pure Stommel-Munk iterative vorticity"
+    },
+    "conservation": {
+      "passed": true,
+      "finite": true,
+      "soilRange": true,
+      "precipNonnegative": true,
+      "runoffNonnegative": true,
+      "riverFinite": true
+    },
+    "waterDiagnostics": {
+      "oceanRiverFreshAnnualCells": 1717,
+      "runoffMonthlyReturned": true,
+      "riverDischargeMonthlyReturned": true
+    },
+    "waterBudget": {
+      "monthlyResidualMm": [
+        6.59302870076317e-08,
+        -6.497903370927816e-08,
+        7.083176267741464e-10,
+        -1.57501787612091e-07,
+        -1.065184207504899e-08,
+        -1.1031074365064342e-07,
+        7.540395330352112e-08,
+        -1.6367566857411475e-08,
+        -6.571697497292917e-08,
+        4.114630858254031e-09,
+        7.431434312366036e-08,
+        -1.7140671104698413e-08
+      ],
+      "maxAbsResidualMm": 1.57501787612091e-07,
+      "passed": true,
+      "stages": [
+        {
+          "adv": 6397872.208638019,
+          "source": 0.0017297915183007717,
+          "sbm": -0.00038034096360206604,
+          "total": 6397872.209987469
+        },
+        {
+          "adv": 5464601.439803588,
+          "source": -0.0010503348894417286,
+          "sbm": -0.000417918898165226,
+          "total": 5464601.438335335
+        },
+        {
+          "adv": 6346843.730041217,
+          "source": -0.000956591684371233,
+          "sbm": 0.0024310550652444363,
+          "total": 6346843.73151568
+        },
+        {
+          "adv": 5882439.782157946,
+          "source": -0.0029666044283658266,
+          "sbm": -0.0025021936744451523,
+          "total": 5882439.7766891485
+        },
+        {
+          "adv": 6536855.684753984,
+          "source": 0.0010256986133754253,
+          "sbm": -0.0013006273657083511,
+          "total": 6536855.684479055
+        },
+        {
+          "adv": 6173246.245289818,
+          "source": -0.0013210996985435486,
+          "sbm": -0.003824372310191393,
+          "total": 6173246.240144347
+        },
+        {
+          "adv": 6770686.575385636,
+          "source": 0.001773324329406023,
+          "sbm": 0.0014180582948029041,
+          "total": 6770686.578577018
+        },
+        {
+          "adv": 6726804.786783553,
+          "source": -0.0003588511608541012,
+          "sbm": -2.077454701066017e-05,
+          "total": 6726804.786403927
+        },
+        {
+          "adv": 6092299.272985073,
+          "source": -0.002256975043565035,
+          "sbm": -5.480344407260418e-05,
+          "total": 6092299.270673294
+        },
+        {
+          "adv": 6436861.627747266,
+          "source": 0.00037485919892787933,
+          "sbm": -0.0006248489953577518,
+          "total": 6436861.627497275
+        },
+        {
+          "adv": 5803650.935440001,
+          "source": 0.0021304935216903687,
+          "sbm": 0.00012742681428790092,
+          "total": 5803650.937697922
+        },
+        {
+          "adv": 6296331.052658021,
+          "source": 0.0012883245944976807,
+          "sbm": -0.002004285342991352,
+          "total": 6296331.051942061
+        }
+      ]
+    },
+    "soilBudget": {
+      "monthlyResidualMm": [
+        1.3864044829529316e-05,
+        -7.594014636860311e-06,
+        1.4095051743742107e-05,
+        -8.146865692451668e-06,
+        1.3813559504182828e-05,
+        -4.0329531912381225e-06,
+        1.2395291491581578e-05,
+        1.324691951350471e-05,
+        -4.486778996954665e-06,
+        1.2665207433724721e-05,
+        -7.761850746600223e-06,
+        1.3356372009983344e-05
+      ],
+      "maxAbsResidualMm": 1.4095051743742107e-05,
+      "passed": true
+    },
+    "lakeBudget": {
+      "monthlyResidualMm": [
+        -0.0005953562795184553,
+        -0.001841330638853833,
+        0.012171173904789612,
+        -0.0002986643521580845,
+        -0.003144107584375888,
+        -0.0067075279948767275,
+        -0.003557757881935686,
+        0.001854024245403707,
+        -0.0034289175528101623,
+        -0.0010890837875194848,
+        0.0038167799939401448,
+        -0.000821330351755023
+      ],
+      "maxAbsResidualMm": 0.012171173904789612,
+      "passed": true
+    },
+    "routingBudget": {
+      "monthlyResidualMm": [
+        -0.008101137238554657,
+        -0.013050134060904384,
+        -0.02907334314659238,
+        0.0037227800930850208,
+        0.006362153158988804,
+        0.0034568566479720175,
+        0.0011372269946150482,
+        -0.0004337452119216323,
+        0.006951294024474919,
+        0.007922930060885847,
+        -0.0029723416082561016,
+        0.007816202356480062
+      ],
+      "maxAbsResidualMm": 0.02907334314659238,
+      "passed": true
+    },
+    "saltBudget": {
+      "monthlyResidualPsUnitsMm": [
+        4.610756880333533,
+        4.843073332493269,
+        4.899192127663759,
+        4.684032332840251,
+        5.925333723550593,
+        7.807786545794873,
+        8.289789769091026,
+        8.71691354116747,
+        10.39378430699439,
+        9.697614951459535,
+        9.050473515967905,
+        7.064947872760634
+      ],
+      "maxAbsResidual": 10.39378430699439,
+      "relativeResidual": 1.5151289077251297e-10,
+      "passed": true
+    },
+    "sstEnergyBudget": {
+      "monthlyResidualJm2": [
+        -5.557401382638716e-06,
+        -2.855007551261224e-06,
+        6.806064902775688e-07,
+        9.476091236138018e-07,
+        -1.450189301976934e-08,
+        -5.379806225391803e-06,
+        3.6086903492105193e-06,
+        4.362285835668445e-06,
+        -6.512880645459518e-06,
+        -8.285533112939447e-07,
+        9.290488378610462e-10,
+        2.445094651193358e-06
+      ],
+      "maxAbsResidualJm2": 6.512880645459518e-06,
+      "passed": true,
+      "meanFluxWm2": [
+        {
+          "sw": 146.21265834680037,
+          "lw": 77.20925309062639,
+          "sh": -1.2259894122290191,
+          "lh": 25.80257601296237,
+          "transport": -42.25263912765022
+        },
+        {
+          "sw": 145.62817036132355,
+          "lw": 77.37331885821608,
+          "sh": -0.5657394067207295,
+          "lh": 22.61525689338827,
+          "transport": -43.329318023795864
+        },
+        {
+          "sw": 142.74406814105694,
+          "lw": 77.57916936283263,
+          "sh": -1.3640452896254678,
+          "lh": 27.22383182867419,
+          "transport": -37.94586664615121
+        },
+        {
+          "sw": 138.41044131965458,
+          "lw": 77.70350324704515,
+          "sh": -2.1755275822518576,
+          "lh": 28.56341939810519,
+          "transport": -34.24178919429465
+        },
+        {
+          "sw": 133.26363973977024,
+          "lw": 77.71527478030553,
+          "sh": -2.2802605976288426,
+          "lh": 28.03435249721967,
+          "transport": -31.891439757853536
+        },
+        {
+          "sw": 128.55937348703966,
+          "lw": 77.56132042271824,
+          "sh": -1.7799812753173145,
+          "lh": 25.92163948438443,
+          "transport": -29.40129355024102
+        },
+        {
+          "sw": 127.17052136292781,
+          "lw": 77.36284741706538,
+          "sh": -0.9111226502064397,
+          "lh": 23.42286864210378,
+          "transport": -30.706863567206433
+        },
+        {
+          "sw": 128.55937348703966,
+          "lw": 77.0965114646362,
+          "sh": -0.13569013583859715,
+          "lh": 20.46554517300417,
+          "transport": -33.75573983501401
+        },
+        {
+          "sw": 133.26363973977024,
+          "lw": 76.89993449100272,
+          "sh": -1.526884463537275,
+          "lh": 28.336936846332012,
+          "transport": -30.74519796801215
+        },
+        {
+          "sw": 138.41044131965458,
+          "lw": 76.80670533817062,
+          "sh": -2.500582414971379,
+          "lh": 29.687467636951567,
+          "transport": -34.87171312517063
+        },
+        {
+          "sw": 142.74406814105694,
+          "lw": 76.7712630558516,
+          "sh": -2.648118046803877,
+          "lh": 28.88174254820665,
+          "transport": -38.32719861888177
+        },
+        {
+          "sw": 145.62817036132355,
+          "lw": 76.8610582123115,
+          "sh": -1.9398881285232097,
+          "lh": 26.93107247927245,
+          "transport": -41.49909161847689
+        }
+      ]
+    },
+    "stats": {
+      "MAT_land_mean_c": 9.549862999321789,
+      "MAP_land_mean_mm": 809.5232112412378
+    }
+  },
+  "warnings": [
+    "P1 12-month prognostic core: monthly surface heat balance, diagnostic thermal wind, prognostic PW advection + moisture convergence + transient-eddy down-gradient moisture diffusion (eddyMoistureK default 8000 m2/s) + soil-limited evaporation + orographic lift; SST retains slab monthly integration. It is a 2-D column/water-budget model, not a full 3-D GCM.",
+    "P0 Earth-specific precipitation regression coefficients were removed; pure physics metrics differ from P0 v1.6.",
+    "Precipitation output is now single-track monthly PW core with SBM CAPE-based convective modulation (monthlyPrecipCoreWeight=1.0 by default); legacy two-season climatology blend is disabled by default. SBM uses a 3-level T/q column and CAPE trigger; deep SBM precipitation is still a diagnostic pending full prognostic column integration.",
+    "Manual rivers.geojson is rasterised into soil moisture and estuary salinity in the CLI; lakes.geojson polygon masking is not yet applied.",
+    "v1.9.27 COARE-style stability bulk flux integrated; SH=-1.23, LH=25.8 W/m2 in January mean; Qtransport=-42.25 W/m2 is closure residual; latent heat not fully coupled to water E."
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "schema": "uuz-current-validation-v1",
+  "version": "1.9.12-sbm-12lev-sbmcloud",
+  "grid": [
+    280,
+    140
+  ],
+  "validated_at": "2027-01-01 (1991-2020 unified)",
+  "model_state": "v1.9.12: 12-level SBM Tc/Qc (48h default); SBM convective cloud fraction now drives cloudMonthly/radiative feedback; PW_star condensation replacing 0.8*MFC; filtered; warm-start Anderson; temperature output uses monthly energy balance (SBM T state not blended).",
+  "observations": {
+    "temperature_precip": "1991-2020 unified: NCEP/NCAR air.sig995.mon.ltm.1991-2020 (surface air temperature) + NOAA CMAP precip.mon.ltm.1991-2020 (mm/day x days)",
+    "wind": "NCEP 1991-2020",
+    "sst": "HadISST 1991-2020"
+  },
+  "metrics": {
+    "temp_annual": {
+      "pred_mean": 9.561,
+      "obs_mean": 9.571,
+      "bias": -0.01,
+      "rmse": 6.238,
+      "corr": 0.9459
+    },
+    "temp_jan": {
+      "pred_mean": 4.703,
+      "obs_mean": 4.177,
+      "bias": 0.526,
+      "rmse": 9.416,
+      "corr": 0.87
+    },
+    "temp_jul": {
+      "pred_mean": 14.038,
+      "obs_mean": 15.136,
+      "bias": -1.098,
+      "rmse": 4.999,
+      "corr": 0.9678
+    },
+    "precip_annual": {
+      "pred_mean": 765.301,
+      "obs_mean": 716.435,
+      "bias": 48.866,
+      "rmse": 1679.493,
+      "corr": 0.2845
+    },
+    "precip_jan": {
+      "pred_mean": 809.103,
+      "obs_mean": 706.561,
+      "bias": 102.543,
+      "rmse": 1943.424,
+      "corr": 0.1925
+    },
+    "precip_jul": {
+      "pred_mean": 812.766,
+      "obs_mean": 829.793,
+      "bias": -17.027,
+      "rmse": 1938.869,
+      "corr": 0.1329
+    },
+    "wind_u_annual": {
+      "pred_mean": -0.415,
+      "obs_mean": -0.273,
+      "bias": -0.142,
+      "rmse": 2.767,
+      "corr": 0.7271
+    },
+    "wind_v_annual": {
+      "pred_mean": 0.093,
+      "obs_mean": 0.119,
+      "bias": -0.026,
+      "rmse": 2.803,
+      "corr": 0.2326
+    },
+    "wind_speed_mean": 3.711,
+    "wind_speed_obs": 3.631,
+    "sst_annual": {
+      "pred_mean": 18.227,
+      "obs_mean": 18.409,
+      "bias": -0.182,
+      "rmse": 2.416,
+      "corr": 0.9714
+    },
+    "sst_jan": {
+      "pred_mean": 18.386,
+      "obs_mean": 18.419,
+      "bias": -0.033,
+      "rmse": 2.55,
+      "corr": 0.9674
+    },
+    "sst_jul": {
+      "pred_mean": 18.046,
+      "obs_mean": 18.42,
+      "bias": -0.374,
+      "rmse": 2.905,
+      "corr": 0.9583
+    },
+    "sst_amp": {
+      "pred_mean": -0.34,
+      "obs_mean": 0.001,
+      "bias": -0.341,
+      "rmse": 2.422,
+      "corr": 0.8063
+    }
+  },
+  "diagnostics": {
+    "radiativeBalance": {
+      "iterations": 2,
+      "maxResidualK": 0.00021966529565944914,
+      "converged": true
+    },
+    "monthlyCoupling": {
+      "iterations": 8,
+      "maxResidualK": 0.09298367957885335,
+      "tolK": 0.1,
+      "converged": true,
+      "method": "anderson"
+    },
+    "monsoonFeedback": {
+      "iterations": 1,
+      "maxDeltaU": 0.29491424560546875,
+      "maxDeltaPrecip": 0.1379937926049989,
+      "converged": true
+    },
+    "oceanMetrics": {
+      "landMaxSpeed": 0,
+      "westBoundaryMeanMs": 0.06600312128667958,
+      "eastBoundaryMeanMs": 0.07528322284496176,
+      "westEastRatio": 0.8767308145482344,
+      "riverSalinityCoupled": false,
+      "solver": "pure Stommel-Munk iterative vorticity"
+    },
+    "stats": {
+      "MAT_land_mean_c": 9.549862999321789,
+      "MAP_land_mean_mm": 809.5232112412378
+    }
+  },
+  "warnings": [
+    "P1 12-month prognostic core: monthly surface heat balance, diagnostic thermal wind, prognostic PW advection + moisture convergence + transient-eddy down-gradient moisture diffusion (eddyMoistureK default 8000 m2/s) + soil-limited evaporation + orographic lift; SST retains slab monthly integration. It is a 2-D column/water-budget model, not a full 3-D GCM.",
+    "P0 Earth-specific precipitation regression coefficients were removed; pure physics metrics differ from P0 v1.6.",
+    "Precipitation output is now single-track monthly PW core with SBM CAPE-based convective modulation (monthlyPrecipCoreWeight=1.0 by default); legacy two-season climatology blend is disabled by default. SBM uses a 3-level T/q column and CAPE trigger; deep SBM precipitation is still a diagnostic pending full prognostic column integration.",
+    "Manual rivers.geojson is rasterised into soil moisture and estuary salinity in the CLI; lakes.geojson polygon masking is not yet applied.",
+    "v1.9.12 12-level + SBM cloud/radiation: wall 70.7 s, monthlyCoupling 8 iterations (cloud feedback changed); precipitation r 0.2845; temperature output no longer blends SBM Tc because its absolute T is not energy-closed."
+  ]
+}

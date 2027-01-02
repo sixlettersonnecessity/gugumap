@@ -1,0 +1,77 @@
+{
+  "schema": "geo-climate-mountain-belt-fit-v1",
+  "generatedBy": "tools/calibrate_mountains.cjs",
+  "source": {
+    "path": "data/earth_mountains/etopo2022_30s_subset.csv",
+    "cells": 259200,
+    "grid": {
+      "width": 720,
+      "height": 360,
+      "latitudeSpacingDeg": 0.5,
+      "longitudeSpacingDeg": 0.5
+    },
+    "elevationRangeM": [
+      -10511.001953125,
+      6734.1728515625
+    ]
+  },
+  "method": {
+    "mountainMask": {
+      "baseElevationM": 1000,
+      "polarExclusionAbsLatDeg": 60
+    },
+    "components": "8-connected cells above base elevation, periodic longitude, minimum 6 cells",
+    "acceptance": "halfWidthKm > 10, fullWidthKm < 1500, aspectRatio > 1.5, peakM > 1200",
+    "width": "half of sqrt(12*lambda_min) from PCA of component cell coordinates (ridge-to-base half-width)",
+    "heightWidthFit": "ordinary least squares on log(halfWidthKm) vs log(peakM)",
+    "profileExponent": "ETOPO slope p75 (m/km) divided by fitted peak/halfWidth (m/km)",
+    "slope": "central spherical finite differences of the ETOPO grid on the accepted mountain mask",
+    "earthUse": "Calibration parameters only. Procedural worlds use their own generated elevation and belt ridges."
+  },
+  "counts": {
+    "allComponents": 52,
+    "acceptedBelts": 41,
+    "mountainCells": 9910,
+    "plateauCells": 1547
+  },
+  "elevation": {
+    "peakMQuantiles": {
+      "p25": 1421.73,
+      "p50": 1811.78,
+      "p75": 2314.84,
+      "p90": 3468.43
+    },
+    "slopeMMPerKmQuantiles": {
+      "p25": 2.85,
+      "p50": 5.9,
+      "p75": 11.1,
+      "p90": 18.6
+    }
+  },
+  "width": {
+    "fullWidthKmQuantiles": {
+      "p25": 92.52,
+      "p50": 124.31,
+      "p75": 196.08,
+      "p90": 281.86
+    },
+    "halfWidthKmQuantiles": {
+      "p25": 46.26,
+      "p50": 62.16,
+      "p75": 98.04,
+      "p90": 140.93
+    }
+  },
+  "fit": {
+    "model": "halfWidthKm = exp(a + b * ln(peakHeightM))",
+    "aHalfWidthLog": -4.5666846,
+    "bPeakLogSlope": 1.16618395,
+    "correlation": 0.616845
+  },
+  "defaults": {
+    "peakHeightM": 1810,
+    "widthKm": 65.43,
+    "profileExponent": 0.4012,
+    "plateauFraction": 0.1561
+  }
+}
