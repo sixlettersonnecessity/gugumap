@@ -97,10 +97,35 @@
 - Earth 当前验证命令：
   `UUZ_SST_FLUX_DRIVEN=1 UUZ_MOUNTAINS=1 node engine_cli.js --project examples/earth_280x140 --out examples/earth_280x140/climate_output`
 
+## 3.1 与须知侧联调接口（1.9.4）
+
+- `engine/explain_reader.js`：`readExplain(projectDir,outDir,lon,lat)` 仅从已有
+  `climate_output` + `project.json`/`dem_engine.bin` 构造点查询结果，不构建 world、
+  不调用月度模拟、不写任何文件。`engine_cli.js` 支持
+  `--explain --lon <x> --lat <y>` 和 `--explain <lon>,<lat>`；缺输出时打印
+  `{"available":false,"reason":"climate_output_missing",...}` 并退出 0。
+  正常结果含 `annual_temp_c,coldest_month_c,hottest_month_c,annual_precip_mm,
+  winter_wind,summer_wind,ocean_distance_note,rain_shadow,soil_moisture,explanation`。
+- `engine_cli.js` 全量模式的进度：stdout `PROGRESS n%`；若设 `GEO_EDITOR_PROGRESS`，
+  同时写 JSONL `{stage,percent,message}`，由主耦合月循环、输出阶段驱动至 100%。
+  `--explain` 不打印进度，不触碰输出。
+- `water_lakes.geojson` 在 CLI 解析 Polygon/MultiPolygon（含孔洞）为布尔掩膜，传入
+  `generateWorldFromElevation(...,lakeMask)`。湖泊格覆盖 DEM 海平面判定：elevation
+  至少 1m 的陆面物理、`world.ocean=0`、`world.lakeMask=1`；由此纯湖格 SST/盐度 NaN、
+  洋流 0，不进入盐度混合层。`hydrology.buildDrainage(...,lakeMask)` 将其标记为湖泊，
+  由月度 lakeStorage 参与路由/湖泊预算。
+- `model.js` 季风收敛阈值固定为 `tolU=0.08`、`tolPrecipRel=0.03` 且至少 2 轮，
+  `monsoonFeedback.history` 保留每轮残差。`THERMAL_WIND_GAIN=0` 是有意：
+  `monthly_core` 的 `thermalWindGainMonthly=24` 已对同一温度梯度施加风异常。
+- `computeOceanCurrentsSM(...,windU,windV)` 在季风结束后以模拟的1/7月年均风场
+  重算 Stommel–Munk 输出洋流；curl 按 `ρw·Hmix` 转物理量纲，不再使用 1.5e8 经验缩放。
+
 ## 4. 仍不能宣称的部分
 
 - 拖曳/阻塞系数未经独立山地风观测校准，只完成方向、量级、质量/能量预算回归。
 - 雪反照率是绑定真实 SWE 的诊断温度强迫，不是完整的雪层能量平衡；但已进入
   土壤/径流/湖泊储库链并按预算闭合。
 - 次网格地形高度分布仍由格点 elevation 近似（`bands` 接口存在但当前未用）。
+- 风生洋流是在温度/降水反馈后单向重算，并未再把新的洋流温度效应迭代回整场
+  （输出洋流已由真实模拟风驱动；不是全耦合海洋环流的完整不动点）。
 - 560×280 仍延后，见 `docs/experiments/560_DEFERRED.md`。

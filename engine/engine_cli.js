@@ -5,13 +5,34 @@ const fs = require('fs');
 const path = require('path');
 const M = require('./engine/model.js');
 const { runMonthlyClimate } = require('./engine/monthly_core.js');
+const { readExplain } = require('./engine/explain_reader.js');
 const VERSION = require('./package.json').version;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 function args() {
   const a = process.argv.slice(2); const o = {};
-  for (let i = 0; i < a.length; i++) if (a[i] === '--project') o.project = a[++i]; else if (a[i] === '--out') o.out = a[++i];
-  if (!o.project) throw new Error('usage: node engine_cli.js --project <project_dir> --out <project_dir>/climate_output');
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--project') o.project = a[++i];
+    else if (a[i] === '--out') o.out = a[++i];
+    else if (a[i] === '--explain') {
+      o.explain = true;
+      const next = a[i + 1];
+      if (next && !next.startsWith('--')) {
+        const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(next);
+        if (!m) throw new Error('--explain expects "--explain <lon>,<lat>" or "--explain --lon <x> --lat <y>"');
+        o.lon = Number(m[1]); o.lat = Number(m[2]); i++;
+      }
+    }
+    else if (a[i].startsWith('--explain=')) {
+      const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(a[i].slice('--explain='.length));
+      if (!m) throw new Error('--explain= expects lon,lat');
+      o.explain = true; o.lon = Number(m[1]); o.lat = Number(m[2]);
+    }
+    else if (a[i] === '--lon') o.lon = Number(a[++i]);
+    else if (a[i] === '--lat') o.lat = Number(a[++i]);
+  }
+  if (!o.project) throw new Error('usage: node engine_cli.js --project <project_dir> --out <project_dir>/climate_output [--explain <lon>,<lat> | --explain --lon <x> --lat <y>]');
+  if (o.explain && (!Number.isFinite(o.lon) || !Number.isFinite(o.lat))) throw new Error('--explain requires --lon <x> and --lat <y> (or a following lon,lat pair)');
   return o;
 }
 function atomicWrite(file, buf) {
@@ -62,6 +83,63 @@ function diffuseOcean(mask, W, H, passes = 3) {
   return a;
 }
 
+/** Point-in-polygon with holes; geometry rings are [lon,lat] arrays. */
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = Number(ring[i][0]), yi = Number(ring[i][1]);
+    const xj = Number(ring[j][0]), yj = Number(ring[j][1]);
+    if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-30) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function rasterLakes(file, W, H) {
+  const mask = new Uint8Array(W * H); let cells = 0, polygons = 0;
+  if (!file || !fs.existsSync(file)) return { mask, cells, polygons };
+  let doc; try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { mask, cells, polygons }; }
+  const polys = [];
+  for (const f of (doc.features || [])) {
+    const g = f.geometry || {};
+    if (g.type === 'Polygon') polys.push(g.coordinates);
+    else if (g.type === 'MultiPolygon') for (const p of (g.coordinates || [])) polys.push(p);
+  }
+  for (const rings of polys) {
+    if (!rings || !rings.length || !rings[0] || rings[0].length < 3) continue;
+    polygons++;
+    for (let y = 0; y < H; y++) {
+      const lat = 90 - (y + 0.5) * 180 / H;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x; if (mask[i]) continue;
+        const lon = -180 + (x + 0.5) * 360 / W;
+        if (!pointInRing(lon, lat, rings[0])) continue;
+        let hole = false;
+        for (let h = 1; h < rings.length; h++) if (pointInRing(lon, lat, rings[h])) { hole = true; break; }
+        if (!hole) { mask[i] = 1; cells++; }
+      }
+    }
+  }
+  return { mask, cells, polygons };
+}
+function progressReporter() {
+  const file = process.env.GEO_EDITOR_PROGRESS;
+  if (file) {
+    try { fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true }); fs.writeFileSync(file, ''); } catch { /* optional protocol channel */ }
+  }
+  let last = -1;
+  return function report(percent, stage, message = '') {
+    let pct = Math.max(0, Math.min(100, Math.round(Number(percent))));
+    if (!Number.isFinite(pct)) pct = 0;
+    if (pct < last) pct = last;
+    if (pct === last && pct < 100) return;
+    last = pct;
+    console.log(`PROGRESS ${pct}%`);
+    if (file) {
+      try { fs.appendFileSync(file, JSON.stringify({ stage: String(stage || '计算中'), percent: pct, message: String(message || '') }) + '\n', 'utf8'); }
+      catch { /* stdout progress remains available */ }
+    }
+  };
+}
+
 function main() {
   const opt = args(); const projectDir = path.resolve(opt.project); const outDir = path.resolve(opt.out || path.join(projectDir, 'climate_output'));
   const project = JSON.parse(fs.readFileSync(path.join(projectDir, 'project.json'), 'utf8'));
@@ -69,9 +147,22 @@ function main() {
   const grid = project.grids && project.grids.engine; if (!grid) throw new Error('project.grids.engine missing');
   const W = Number(grid.width), HH = Number(grid.height), N = W * HH;
   if (!Number.isInteger(W) || !Number.isInteger(HH) || W < 2 || HH < 1) throw new Error('bad engine grid');
+  // Read-only point probe: never construct a world, run the physics step, or
+  // touch climate_output. Both studio call conventions are supported.
+  if (opt.explain) {
+    console.log(JSON.stringify(readExplain(projectDir, outDir, opt.lon, opt.lat)));
+    return;
+  }
+  const reportProgress = progressReporter();
+  reportProgress(1, '读取工程', `${project.project_name || 'project'} ${W}×${HH}`);
   const elevPath = path.resolve(projectDir, grid.dem_path || 'dem_engine.bin');
   const elev = readFloat(elevPath, N); const landFrac = readFloat(path.resolve(projectDir, grid.land_fraction_path || 'land_fraction_engine.bin'), N, true);
   if (landFrac) for (let i = 0; i < N; i++) { if (landFrac[i] === 0 && elev[i] > 0) elev[i] = -1; else if (landFrac[i] === 1 && elev[i] <= 0) elev[i] = 1; }
+  const inputs = project.inputs || {};
+  // Inland lake polygons are fresh-water land surfaces for the climate core,
+  // never saline ocean cells. They also seed the prognostic lake reservoirs.
+  const lakes = rasterLakes(inputs.lakes_path ? path.resolve(projectDir, inputs.lakes_path) : null, W, HH);
+  reportProgress(2, '读取地形', lakes.cells ? `已载入 ${lakes.cells} 个内陆湖泊格` : '无内陆湖泊掩膜');
   const pp = project.planet_params || {};
   const params = {
     insolation: pp.insolation_scale ?? 1, tilt: pp.axial_tilt_deg ?? 23.4, spin: pp.rotation_rate ?? 1,
@@ -87,10 +178,13 @@ function main() {
     ,mountainsEnabled: process.env.UUZ_MOUNTAINS === '1'
   };
   const t0 = Date.now();
-  const world = M.generateWorldFromElevation(params, project.project_name || 'project', elev, null, false, W, HH);
+  reportProgress(4, '基础气候场', '大气热力、风带与洋流');
+  const world = M.generateWorldFromElevation(params, project.project_name || 'project', elev, null, false, W, HH, lakes.mask);
+  reportProgress(10, '基础气候场完成', '进入逐月 PW/SBM/雪/水文耦合');
+  params.onProgress = (percent, stage, message) => reportProgress(10 + percent * 0.82, stage, message);
   const monthly = runMonthlyClimate(world, params);
+  reportProgress(93, '物理积分完成', '整理河流、湖泊、盐度与 Contract 输出');
   // --- Manual vector river -> soil moisture + estuarine salinity plume ---
-  const inputs = project.inputs || {};
   const rr = rasterRivers(inputs.rivers_path ? path.resolve(projectDir, inputs.rivers_path) : null, W, HH);
   const fmask = diffuseOcean(rr.mask, W, HH, 2);
   const soilFactor = new Float32Array(N), runoff = new Float32Array(N);
@@ -139,15 +233,7 @@ function main() {
   assertion.passed = assertion.finite && assertion.soilRange && assertion.precipNonnegative && assertion.runoffNonnegative && assertion.riverFinite;
   if (!assertion.passed) throw new Error('conservation assertion failed: ' + JSON.stringify(assertion));
   // --- contract outputs ---
-  const Wm = W, Hm = HH;
-  const M12 = (m) => ((m) % 12);
-  const cosPhase = (m) => Math.cos((2 * Math.PI * ((m) - 6)) / 12); // Jan=-1, Jul=+1
-  const harmonic = (jan, jul, m) => { const a = (jan + jul) * 0.5, b = (jul - jan) * 0.5; return a + b * cosPhase(m); };
-  const tempSet = world.tempMonthlyC && world.tempMonthlyC.length === 12 ? world.tempMonthlyC : null;
-  const precipSet = world.precipMonthlyC && world.precipMonthlyC.length === 12 ? world.precipMonthlyC : null;
-  const sstSet = world.sstMonthlyC && world.sstMonthlyC.length === 12 ? world.sstMonthlyC : null;
-  const cloudA = world.cloudAnnual || new Float32Array(N), cloudJ = world.cloudJul || cloudA, cloudN = world.cloudJan || cloudA;
-  // build monthly arrays and write
+  reportProgress(94, '写出 Contract 输出', '12 个月物理场与可选雪储量');
   const out = (name, arr) => writeF32(path.join(outDir, name), arr);
   const monthTemp = new Float32Array(12 * N), monthP = new Float32Array(12 * N), monthSST = new Float32Array(12 * N);
   const monthU = new Float32Array(12 * N), monthV = new Float32Array(12 * N), monthSM = new Float32Array(12 * N), monthCloud = new Float32Array(12 * N);
@@ -202,10 +288,23 @@ function main() {
     diagnostics: {
       radiativeBalance: { iterations: rad.iterations || 0, maxResidualK: rad.maxResidual || 0, converged: !!rad.converged },
       monthlyCoupling: monthly.coupling || { iterations: 0, maxResidualK: 0, converged: false },
-      monsoonFeedback: { iterations: mon.iterations || 0, maxDeltaU: mon.maxDeltaU || 0, maxDeltaPrecip: mon.maxDeltaPrecip || 0, converged: !!mon.converged },
-      oceanMetrics: { landMaxSpeed: landMax, westBoundaryMeanMs: west, eastBoundaryMeanMs: east, westEastRatio: east > 0 ? west / east : null, riverSalinityCoupled: coupled || riverOceanCells > 0, riverOceanCells, solver: 'pure Stommel-Munk iterative vorticity' },
+      monsoonFeedback: {
+        iterations: mon.iterations || 0, maxDeltaU: mon.maxDeltaU || 0, maxDeltaPrecip: mon.maxDeltaPrecip || 0,
+        tolU: mon.tolU, tolPrecipRel: mon.tolPrecipRel, minIterations: mon.minIterations || 0,
+        converged: !!mon.converged, history: mon.history || [],
+      },
+      oceanMetrics: {
+        landMaxSpeed: landMax, westBoundaryMeanMs: west, eastBoundaryMeanMs: east,
+        westEastRatio: east > 0 ? west / east : null, riverSalinityCoupled: coupled || riverOceanCells > 0,
+        riverOceanCells, solver: 'pure Stommel-Munk iterative vorticity',
+        windForcing: world.currentWindForcing || null,
+      },
       conservation: assertion,
-      waterDiagnostics: { oceanRiverFreshAnnualCells: riverOceanCells, runoffMonthlyReturned: !!monthly.runoffMonthly, riverDischargeMonthlyReturned: !!monthly.riverDischargeMonthly },
+      waterDiagnostics: {
+        oceanRiverFreshAnnualCells: riverOceanCells, runoffMonthlyReturned: !!monthly.runoffMonthly,
+        riverDischargeMonthlyReturned: !!monthly.riverDischargeMonthly,
+        lakeMaskCells: lakes.cells, lakeMaskPolygons: lakes.polygons, lakeMaskFreshwater: true,
+      },
       waterBudget: monthly.waterBudget || null,
       soilBudget: monthly.soilBudget || null,
       snowBudget: monthly.snowBudget || null,
@@ -219,12 +318,14 @@ function main() {
     warnings: [
       'P1 12-month prognostic core: monthly surface heat balance, diagnostic thermal wind, prognostic PW advection + moisture convergence + transient-eddy down-gradient moisture diffusion (eddyMoistureK default 8000 m2/s) + soil-limited evaporation + mass-closed orographic PW depletion; SST retains slab monthly integration. It is a 2-D column/water-budget model, not a full 3-D GCM.',
       'P0 Earth-specific precipitation regression coefficients were removed; pure physics metrics differ from P0 v1.6.',
-      'Precipitation output is now single-track monthly PW core with SBM CAPE-based convective modulation (monthlyPrecipCoreWeight=1.0 by default); legacy two-season climatology blend is disabled by default. SBM uses a 3-level T/q column and CAPE trigger; deep SBM precipitation is still a diagnostic pending full prognostic column integration.',
+      'Precipitation output is single-track monthly PW core with prognostic 8-level SBM convection; the optional legacy two-season blend is disabled (monthlyPrecipCoreWeight=1.0 by default).',
       'UUZ_MOUNTAINS defaults to OFF. When set to 1 it enables terrain-scaled lapse/albedo, prognostic snow storage and melt, per-column 8-level SBM pressure and Froude-number mountain drag; the mass-closed orographic moisture sink and lee condensation suppression are always active. The gravity-wave drag coefficient is physically scaled but not observationally calibrated.',
-      'Manual rivers.geojson is rasterised into soil moisture and estuary salinity in the CLI; lakes.geojson polygon masking is not yet applied. D8/lake routing and snow storage are prognostic inside the monthly core.'
+      'Manual rivers.geojson is rasterised into soil moisture and estuary salinity. water_lakes.geojson Polygon/MultiPolygon lakes are rasterised to fresh-water columns and prognostic lake reservoirs, not saline ocean. D8 routing, lake storage and snow storage are coupled inside the monthly core.'
     ]
   };
+  reportProgress(98, '写入气候元数据', 'Contract diagnostics 与进度完成信号');
   atomicWrite(path.join(outDir, 'climate_meta.json'), Buffer.from(JSON.stringify(meta, null, 2), 'utf8'));
+  reportProgress(100, '完成', `输出 ${W}×${HH} / 12 个月，用时 ${Date.now() - t0} ms`);
   console.log(JSON.stringify({ ok: true, out: outDir, grid: [W, HH], elapsed_ms: Date.now() - t0, monsoonConverged: !!mon.converged, radConverged: !!rad.converged, rivers: rr.count, meta: meta.diagnostics }));
 }
 try { main(); } catch (e) { console.error('engine_cli error:', e.stack || e.message); process.exit(1); }

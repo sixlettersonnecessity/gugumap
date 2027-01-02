@@ -1,6 +1,6 @@
 {
   "name": "geo-climate-studio-2in1",
-  "version": "1.9.3-mountains-candidate",
+  "version": "1.9.4-contract-integration",
   "private": true,
   "description": "Geo Climate Studio 2-in-1: high-resolution Studio editor + anomaly-forge JS climate engine + mapping compatibility layer",
   "scripts": {
@@ -8,6 +8,8 @@
     "start:fine": "node server.js --port 8765 --engine 280",
     "test": "node tests/merge.test.cjs && node tests/mountains.test.cjs && node tests/cli.test.cjs && node tests/api.test.cjs",
     "test:mountains": "node tests/mountains.test.cjs",
-    "calibrate:mountains": "node tools/calibrate_mountains.cjs"
+    "calibrate:mountains": "node tools/calibrate_mountains.cjs",
+    "examples:materialize": "node tools/example_inputs.cjs",
+    "validate:earth": "node tools/validate_mountains.cjs --run"
   }
 }

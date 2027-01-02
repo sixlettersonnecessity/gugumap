@@ -1,6 +1,6 @@
 # uuz · Geo Climate Studio 2-in-1（P1 候选山脉物理版）
 
-> 当前有效版本：`1.9.3-mountains-candidate`。这是**候选物理闭合版**，不是“山脉算法已校准完成”的声明。旧图、旧 JSON 只留作历史追溯。
+> 当前有效版本：`1.9.4-contract-integration`。这是**候选物理闭合版**，不是“山脉算法已校准完成”的声明。旧图、旧 JSON 只留作历史追溯。
 
 ## 当前实际接入
 
@@ -23,18 +23,41 @@
 - 额外产物：`snow_water_equivalent_mm.bin`（12×H×W）与 `climate_meta.json` 中的
   `diagnostics.snowBudget`、`diagnostics.mountains`、`run_config`。
 
+### 须知侧联调补齐（1.9.4）
+
+- **`--explain` 只读快路径**：支持 `--explain --lon <x> --lat <y>` 与旧调用
+  `--explain <lon>,<lat>`。只读取已有 `climate_output` 和工程 DEM，不重建 world、
+  不运行月物理、不写文件；缺少输出时输出 `{"available":false,...}`，退出码 0。
+  返回 studio 所需的温度/降水/风/雨影/土壤湿度/explanation 等字段。
+- **`water_lakes.geojson` 淡水掩膜**：光栅化 Polygon/MultiPolygon（含孔洞），湖泊格
+  不再按 `elev<=0` 判为海洋；SST/盐度输出 `NaN`、洋流为 0，并作为淡水湖储库
+  参与 D8/湖泊路由，盐度与湖泊/路由预算保持闭合。
+- **进度双通道**：全图运行向 stdout 写 `PROGRESS <n>%`，同时把
+  `GEO_EDITOR_PROGRESS` 指定的 JSONL 写为 `{stage,percent,message}`，覆盖工程读取、
+  基础气候、逐月耦合、写输出到 100%。`--explain` 不产生进度行。
+- **季风反馈严格网格无关**：`tolU=0.08 m/s`、`tolPrecipRel=0.03`、至少 2 轮；
+  Earth 280×140 用更强的 0.06 松弛在 89 轮收敛，560/280 不再靠网格变松判收敛。
+- **风生 Stommel–Munk**：最终洋流由模拟的 1/7 月风场年均值计算应力旋度，
+  `oceanMetrics.windForcing.source=final_simulated_jan_jul_wind_mean`；移除了
+  1.5e8 经验 curl 缩放。`THERMAL_WIND_GAIN=0` 是**有意为零**：月核心
+  `thermalWindGainMonthly=24` 已施加同一温度梯度，避免双计。
+- **体积清理**：移除了未使用的两季谐波死代码。仓库不再提交通用示例 `.bin`
+  生成物/输入或校准 zip；由 `tools/example_inputs.cjs` 从 `data/*.json` 按需重建
+  输入，运行 Earth 流程会重新产出输出。
+
 详细接口与限制见 [docs/MOUNTAINS_INTERFACE.md](docs/MOUNTAINS_INTERFACE.md) 和
 [docs/HANDOFF_MOUNTAINS.md](docs/HANDOFF_MOUNTAINS.md)。
 
 ## 当前验证（2027-01-02，实测）
 
-正式命令：
+示例二进制不提交到仓库；先由校验过的参考 JSON 重建输入，再运行正式命令：
 
 ```powershell
+node tools/example_inputs.cjs
 $env:UUZ_SST_FLUX_DRIVEN='1'
 $env:UUZ_MOUNTAINS='1'
 node engine_cli.js --project examples/earth_280x140 --out examples/earth_280x140/climate_output
-node tools/validate_mountains.cjs
+node tools/validate_mountains.cjs        # --run 也能自动重建输入并执行上条 Earth 命令
 python tools/render_mountains_validation.py
 ```
 
@@ -43,28 +66,29 @@ python tools/render_mountains_validation.py
 当前对比图：[docs/mountains_earth_validation.png](docs/mountains_earth_validation.png)
 （副本 `reports/current/mountains_earth_validation.png`）
 
-- 运行：exit 0，`elapsed_ms=89769`，`model_version=1.9.3-mountains-candidate`。
+- 运行：exit 0，`elapsed_ms=121618`，`model_version=1.9.4-contract-integration`。
 - `run_config`：`mountainsEnabled=true, sstFluxDriven=true, earthPreset=false`。
-- 月耦合：8 轮 Anderson，最大残差 **0.09551 K < 0.1 K**，`converged=true`。
-- 辐射平衡、季风反馈 `converged=true`。
+- 月耦合：9 轮 Anderson，最大残差 **0.07428 K < 0.1 K**，`converged=true`。
+- 季风反馈：89 轮，`maxDeltaU=0.07673<0.08`、`maxDeltaPrecipRel=0.02974<0.03`、
+  `iterations>=2`，严格阈值下 `converged=true`。辐射平衡 `converged=true`。
 - 7 项账本全部 `passed=true`，最大月残差：
 
 | 账本 | 最大绝对残差 |
 |---|---:|
-| PW `waterBudget` | 7.86e-7 mm |
-| `soilBudget`（含雪融水） | 7.54e-6 mm |
-| `snowBudget` | 3.95e-6 mm |
-| `lakeBudget` | 0.01956 mm |
-| `routingBudget` | 0.02206 mm |
-| `saltBudget` | 17.18 PSU·mm（相对残差 2.50e-10） |
-| `sstEnergyBudget` | 2.98e-5 J/m² |
+| PW `waterBudget` | 7.33e-7 mm |
+| `soilBudget`（含雪融水） | 7.57e-6 mm |
+| `snowBudget` | 6.65e-6 mm |
+| `lakeBudget` | 0.02133 mm |
+| `routingBudget` | 0.02332 mm |
+| `saltBudget` | 16.38 PSU·mm |
+| `sstEnergyBudget` | 3.01e-5 J/m² |
 
 地球样本诊断（不是调参目标，也不是预测技巧证明；模型陆海掩膜、cos 纬度加权）：
 
-- 年均温：模型 8.90 vs 观测 9.55 °C，bias −0.65，RMSE 6.31，r 0.938
-- 年降水：模型 558.5 vs 观测 716.3 mm，bias −157.8，RMSE 1396.0，r 0.221
-- 7 月降水：模型 51.1 vs 观测 69.1 mm，bias −18.0，r 0.072
-- 地形降水年累计约 9.46e5 mm（网格求和，占总降水 3.58%）；雪、压力、拖曳指标均可在
+- 年均温：模型 8.89 vs 观测 9.55 °C，bias −0.66，RMSE 6.30，r 0.938
+- 年降水：模型 651.1 vs 观测 716.3 mm，bias −65.2，RMSE 1487.2，r 0.262
+- 7 月降水：模型 58.9 vs 观测 69.1 mm，bias −10.2，r 0.095
+- 地形降水年累计约 1.01e6 mm（网格求和，占总降水 3.65%）；雪、压力、拖曳指标均可在
   JSON 的 `mountainDiagnostics` 查看。
 
 ## 回归与重跑命令
@@ -72,7 +96,7 @@ python tools/render_mountains_validation.py
 ```powershell
 node tests/merge.test.cjs       # 39 passed
 node tests/mountains.test.cjs   # 47 passed
-node tests/cli.test.cjs         # 40 passed（原 29 项 + 新增 11 项山脉契约）
+node tests/cli.test.cjs         # 52 passed（动态重建 Earth 输入；含 explain/湖泊/进度/严格阈值）
 node tests/api.test.cjs         # 39 passed
 ```
 

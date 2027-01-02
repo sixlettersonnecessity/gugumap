@@ -10,3 +10,6 @@ projects/
 screenshots/
 references/
 examples/earth_560x280/climate_output/
+examples/**/*.bin
+examples/**/climate_output/
+data/earth_mountains/*.zip

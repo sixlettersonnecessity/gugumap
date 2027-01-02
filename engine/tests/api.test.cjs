@@ -17,7 +17,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function waitReady(child) {
   const t0 = Date.now();
-  while (Date.now() - t0 < 60000) {
+  // Strict grid-independent monsoon convergence is intentionally slower than
+  // the old one-pass path; allow the synchronous initial world build to finish.
+  while (Date.now() - t0 < 240000) {
     if (child.exitCode !== null) throw new Error('server exited early: ' + child.exitCode);
     try {
       const r = await fetch(BASE + '/api/health');
@@ -39,7 +41,7 @@ async function postJob(url, body) {
   if (r.status !== 202) throw new Error(`${url} expected 202 got ${r.status}: ${JSON.stringify(j)}`);
   return j;
 }
-async function waitJob(jobId, timeoutMs = 90000) {
+async function waitJob(jobId, timeoutMs = 600000) {
   const t0 = Date.now();
   for (;;) {
     const j = await fetchJSON('/api/job/' + encodeURIComponent(jobId));
@@ -168,11 +170,11 @@ async function stopServer(child) {
     // generator: procedural preset world, then reset
     const gParams = { tilt: 10, spin: 0.32 };
     const gj = await postJob('/api/generate', { source: 'procedural', seed: 'test-world-42', preset: 'slow', params: gParams });
-    const gdone = await waitJob(gj.jobId, 120000);
+    const gdone = await waitJob(gj.jobId, 600000);
     ok(gdone.state === 'done' && gdone.meta.source === 'procedural' && gdone.meta.seed === 'test-world-42' && gdone.meta.preset === 'slow', 'procedural world generator works with seed/preset/params');
     ok(gdone.meta.engineGrid.width === 280 && gdone.streamlines && gdone.streamlines.streamlines.length > 0, 'generated world is mapped, rendered and has streamlines');
     const reset = await postJob('/api/reset', {});
-    const rdone2 = await waitJob(reset.jobId, 120000);
+    const rdone2 = await waitJob(reset.jobId, 600000);
     ok(rdone2.state === 'done' && rdone2.meta.source === 'earth' && rdone2.meta.seed === 'earth' && rdone2.meta.preset === 'earth' && rdone2.meta.sculpt_render_count === 0, 'reset restores Earth/default generator state');
 
     // invalid request

@@ -19,6 +19,13 @@ const figurePath = path.resolve(root, arg('--figure', path.join('docs', 'mountai
 const observationPath = path.join(root, 'data', 'earth-280x140-1991-2020.json');
 
 if (hasFlag('--run')) {
+  // Binary fixtures are intentionally not committed. Materialise the example
+  // DEM/land-fraction inputs from the checked-in reference JSON on demand.
+  const { materializeExample, EXAMPLES } = require('./example_inputs.cjs');
+  if (!fs.existsSync(path.join(project, 'dem_engine.bin')) || !fs.existsSync(path.join(project, 'land_fraction_engine.bin'))) {
+    const name = Object.keys(EXAMPLES).find(k => path.resolve(root, 'examples', k) === project);
+    if (name) materializeExample(name);
+  }
   console.log('[validate_mountains] running Earth CLI with UUZ_SST_FLUX_DRIVEN=1 UUZ_MOUNTAINS=1');
   const run = cp.spawnSync(process.execPath, [path.join(root, 'engine_cli.js'), '--project', project, '--out', out], {
     cwd: root, stdio: 'inherit',
@@ -132,6 +139,11 @@ const checks = {
   dragActive: !!(mtn && mtn.drag && mtn.drag.meanMonthlyDecayFraction > 0 && mtn.drag.maxMonthlyDecayFraction <= 0.300001),
   snowBinaryShapeValid: fs.existsSync(outputSnowFile) && fs.statSync(outputSnowFile).size === 12 * N * 4,
   monthlyCouplingConverged: meta.diagnostics.monthlyCoupling && meta.diagnostics.monthlyCoupling.converged === true,
+  monsoonStrictGridIndependent: !!(meta.diagnostics.monsoonFeedback && meta.diagnostics.monsoonFeedback.converged === true &&
+    meta.diagnostics.monsoonFeedback.tolU <= 0.08 && meta.diagnostics.monsoonFeedback.tolPrecipRel <= 0.03 &&
+    meta.diagnostics.monsoonFeedback.iterations >= 2),
+  windForcedStommelMunk: !!(meta.diagnostics.oceanMetrics && meta.diagnostics.oceanMetrics.windForcing &&
+    meta.diagnostics.oceanMetrics.windForcing.source === 'final_simulated_jan_jul_wind_mean'),
   radiativeBalanceConverged: meta.diagnostics.radiativeBalance && meta.diagnostics.radiativeBalance.converged === true,
   monsoonFeedbackConverged: meta.diagnostics.monsoonFeedback && meta.diagnostics.monsoonFeedback.converged === true,
 };
@@ -152,6 +164,7 @@ const report = {
     monthlyCoupling: meta.diagnostics.monthlyCoupling,
     radiativeBalance: meta.diagnostics.radiativeBalance,
     monsoonFeedback: meta.diagnostics.monsoonFeedback,
+    oceanMetrics: meta.diagnostics.oceanMetrics,
   },
   observations: {
     period: '1991-2020', source_file: 'data/earth-280x140-1991-2020.json',

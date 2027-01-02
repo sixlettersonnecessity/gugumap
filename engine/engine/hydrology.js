@@ -3,7 +3,7 @@
 // The depression filling follows the standard priority-flood algorithm; D8 then
 // chooses the steepest lower-filled neighbour. No external libraries.
 'use strict';
-function buildDrainage(elev, ocean, W, H) {
+function buildDrainage(elev, ocean, W, H, lakeMask = null) {
   const N = W * H, filled = Float32Array.from(elev), visited = new Uint8Array(N), parent = new Int32Array(N).fill(-1);
   const heapI = new Int32Array(N), heapK = new Float64Array(N); let hn = 0;
   const push = (i, k) => { let p = hn++; heapI[p] = i; heapK[p] = k; while (p > 0) { const q = (p - 1) >> 1; if (heapK[q] <= heapK[p]) break; const ti = heapI[q], tk = heapK[q]; heapI[q] = heapI[p]; heapK[q] = heapK[p]; heapI[p] = ti; heapK[p] = tk; p = q; } };
@@ -40,7 +40,10 @@ function buildDrainage(elev, ocean, W, H) {
   const topo = new Int32Array(N); let tn = 0;
   while (qh < qt) { const i = q[qh++]; topo[tn++] = i; const j = dir[i]; if (j >= 0 && !ocean[j] && --indeg[j] === 0) q[qt++] = j; }
   if (tn < land.length) for (let i = 0; i < N; i++) if (!ocean[i] && indeg[i] > 0) topo[tn++] = i;
-  const lake = new Uint8Array(N); for (let i = 0; i < N; i++) if (filled[i] - elev[i] > 1) lake[i] = 1;
+  const lake = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (!ocean[i] && (filled[i] - elev[i] > 1 || (lakeMask && lakeMask[i]))) lake[i] = 1;
+  }
   return { filled, dir, order: topo.slice(0, tn), lake, ocean };
 }
 function routeRunoff(water, drainage) {

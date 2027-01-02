@@ -8,6 +8,9 @@
 - [`PRINCIPLES.md`](PRINCIPLES.md)：生成机制原则（Earth 只作校准样本）。
 - [`mountains_earth_validation.png`](mountains_earth_validation.png)：当前 Earth 280×140 对比图。
 
+当前版本 **1.9.4-contract-integration**：补上只读 `--explain`、湖泊淡水掩膜、双通道进度、
+严格季风湿阈值、风生 Stommel–Munk；详见根 `README.md`。
+
 当前验证入口是 `reports/current/README.md` 与
 `reports/current/mountains_earth_280x140.json`。同目录中的旧图/JSON 是
 上一轮实验记录，不能当作本版结果；历史交付文件只作追溯。
@@ -27,5 +30,6 @@
 
 - 第三方参考资料目录 `references/`（约 36 MB 的下载仓库、网页和参考源码）：
   不参与运行时，也不随本发布包上传；第三方许可声明保留在 `third_party/`。
-- `examples/earth_560x280/climate_output/`：旧版已延后实验产物，未按当前候选版重跑；
-  发布包只保留 560×280 的输入工程，说明见 `examples/earth_560x280/README.md`。
+- `examples/` 下的 `.bin` 输入/输出及 `data/earth_mountains/*.zip`：不提交生成物与校准压缩包。
+  用 `node tools/example_inputs.cjs` 从 `data/*.json` 重建输入，运行 CLI 生成输出；
+  560×280 仍延后，说明见 `examples/earth_560x280/README.md`。

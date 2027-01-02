@@ -23,7 +23,10 @@
   let N = W * H;
   const DEG = Math.PI / 180;
   const EARTH_RADIUS_M = 6371000;
-  const THERMAL_WIND_GAIN = 0.0; // 热力风异常增益（m/s per K/km；参考 Geo Climate Studio，待校准）
+  // Intentional zero in this two-season driver: monthly_core.js applies the
+  // thermal wind at its own calibrated gain (thermalWindGainMonthly=24).
+  // Enabling it here as well would double-count the same temperature gradient.
+  const THERMAL_WIND_GAIN = 0.0;
 
   const DEFAULTS = Object.freeze({
     insolation: 1.0, // 相对地球的日照
@@ -880,8 +883,8 @@
   // ------------------------------------------------------------- oceans
   // Pure Stommel-Munk surface currents + coastal upwelling index.
   // The former coastal-distance/PolyForm-derived gyre code was removed in v1.9.2.
-  function computeOceanCurrentsSM(ocean, params, annualAirC, elev) {
-    const sm = solveStommelMunk(ocean, elev, params);
+  function computeOceanCurrentsSM(ocean, params, annualAirC, elev, windU = null, windV = null) {
+    const sm = solveStommelMunk(ocean, elev, params, windU, windV);
     const cellKm = (2 * Math.PI * 6371) / W;
     const isLand = new Uint8Array(N);
     for (let i = 0; i < N; i++) isLand[i] = ocean[i] ? 0 : 1;
@@ -959,7 +962,11 @@
 
       }
     }
-    for (let i = 0; i < N; i++) curl[i] *= 1.5e8; // dimensional wind-stress curl scale (N/m3), not max-normalised
+    // Work in physical stress-curl units. The linear Stommel-Munk solve is
+    // followed by a fixed target-speed scale, so no arbitrary 1.5e8 multiplier
+    // is needed (it only conditioned the old intermediate values).
+    const rhoWater = 1025, mixedLayerM = 50;
+    for (let i = 0; i < N; i++) curl[i] /= rhoWater * mixedLayerM;
     const psi = new Float32Array(N), next = new Float32Array(N);
     const r0 = 0.85;
     const beta0 = 0.95;
@@ -1639,7 +1646,7 @@
    * currents, moisture, biomes, rivers — is the same code as generateWorld().
    * Ocean is where elevation <= 0; the `ocean` slider is ignored on this path.
    */
-  function generateWorldFromElevation(userParams, seed, elevation, fineDetails = null, diag = false, width = null, height = null) {
+  function generateWorldFromElevation(userParams, seed, elevation, fineDetails = null, diag = false, width = null, height = null, lakeMask = null) {
     const params = Object.assign({}, DEFAULTS, userParams || {});
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const len = elevation && elevation.length ? elevation.length : 0;
@@ -1656,15 +1663,20 @@
     configureGrid(gw, gh);
     const elev = new Float32Array(N);
     const ocean = new Uint8Array(N);
+    const lakes = lakeMask && lakeMask.length === N ? lakeMask : null;
     for (let i = 0; i < N; i++) {
       const e = Number(elevation[i]);
       if (!Number.isFinite(e)) throw new Error("elevation value " + i + " is not a finite number");
-      elev[i] = e;
-      ocean[i] = e <= 0 ? 1 : 0;
+      // Vector lake polygons are inland fresh water. A lake cell is never
+      // classified as saline ocean, even when its DEM is at/below sea level;
+      // keep it at a small positive surface elevation for the land physics.
+      if (lakes && lakes[i]) { elev[i] = Math.max(1, e); ocean[i] = 0; }
+      else { elev[i] = e; ocean[i] = e <= 0 ? 1 : 0; }
     }
     const terrain = {
       elev,
       ocean,
+      lakeMask: lakes ? Uint8Array.from(lakes) : null,
       plateField: new Uint8Array(N), // the plate layer is not meaningful for imported terrain
       convField: new Float32Array(N)
     };
@@ -1710,7 +1722,7 @@
     // 潮汐锁定与常规：两条温度/风场路径
     let tempAnnual, tempJul, tempJan, ampArr;
     let windJulU, windJulV, windJanU, windJanV, windAnnualU, windAnnualV;
-    let current, currentAnomaly, currentTempAnomaly;
+    let current, currentAnomaly, currentTempAnomaly, currentWindForcing = null;
     let precipJul, precipJan, soilWetJul = null, soilWetJan = null, soilWetAnnual = null;
     let column = null;
     let monsoonFeedback = null;
@@ -1741,7 +1753,8 @@
         for (let x = 0; x < W; x++) s += tidalT[y * W + x];
         tidalAir[y] = s / W - 273.15;
       }
-      current = computeOceanCurrentsSM(ocean, params, tidalAir, elev);
+      current = computeOceanCurrentsSM(ocean, params, tidalAir, elev, tw.u, tw.v);
+      currentWindForcing = { source: 'tidal_diagnostic_wind', windRmsMs: null, solver: 'Stommel-Munk wind-stress curl, water-column scaled' };
       currentTempAnomaly = currentTemperatureEffect(current, tidalT, ocean, params);
       tempAnnual = new Float32Array(N);
       for (let i = 0; i < N; i++) tempAnnual[i] = tidalT[i] + currentTempAnomaly[i];
@@ -1896,12 +1909,18 @@
       // 季风湿反馈：在 pass1/pass2 之后再迭代 2 轮 wind ↔ precip ↔ column，
       // 用松弛系数和收敛判据避免湿对流正反馈震荡/吹爆。
       monsoonFeedback = {
-        passes: 30, relax: 0.03, iterations: 0, converged: false,
-        maxDeltaU: 0, maxDeltaPrecip: 0
+        // Strict fixed tolerances need a somewhat stronger under-relaxation;
+        // 0.06 converges on the Earth 280x140 grid in 89 passes (see history).
+        passes: Number.isFinite(params.monsoonPasses) ? Math.max(2, Math.min(400, params.monsoonPasses)) : 160,
+        relax: Number.isFinite(params.monsoonRelax) ? Math.max(0.002, Math.min(0.2, params.monsoonRelax)) : 0.06,
+        iterations: 0, converged: false,
+        maxDeltaU: 0, maxDeltaPrecip: 0, history: []
       };
-      // Grid-aware convergence tolerances (max-cell change); finer grids retain more cells.
-      monsoonFeedback.tolU = 0.20 + 0.0007 * H;
-      monsoonFeedback.tolPrecipRel = 0.08 + 0.0011 * H;
+      // Strict grid-independent thresholds; at least two feedback passes are
+      // always required, so coarse runs cannot claim convergence after one.
+      monsoonFeedback.tolU = 0.08;
+      monsoonFeedback.tolPrecipRel = 0.03;
+      monsoonFeedback.minIterations = 2;
       let latestColJul = colJul, latestColJan = colJan;
       let latestTColJul = tColJul, latestTColJan = tColJan;
       let latestThickJul = thickJul, latestThickJan = thickJan;
@@ -1962,7 +1981,8 @@
         monsoonFeedback.iterations = iter + 1;
         monsoonFeedback.maxDeltaU = maxU;
         monsoonFeedback.maxDeltaPrecip = maxPrecipRel;
-        if (maxU < monsoonFeedback.tolU && maxPrecipRel < monsoonFeedback.tolPrecipRel) {
+        monsoonFeedback.history.push([maxU, maxPrecipRel]);
+        if (iter + 1 >= monsoonFeedback.minIterations && maxU < monsoonFeedback.tolU && maxPrecipRel < monsoonFeedback.tolPrecipRel) {
           monsoonFeedback.converged = true;
           break;
         }
@@ -1972,6 +1992,20 @@
         thicknessJul: latestThickJul, thicknessJan: latestThickJan,
         dryThicknessJul: latestDryJul, dryThicknessJan: latestDryJan,
         moistThicknessJul: latestMoistJul, moistThicknessJan: latestMoistJan
+      };
+      // Drive the final Stommel-Munk currents with the simulated Jan/Jul wind
+      // climatology (their annual mean), not the analytic zonal fallback.
+      // The preliminary current above remains the thermal first guess; this
+      // final wind-forced current is what the contract ocean fields export.
+      const windDriven = computeOceanCurrentsSM(ocean, params, tYearC, elev, windAnnualU, windAnnualV);
+      current = { u: windDriven.u, v: windDriven.v, upwelling: windDriven.upwelling };
+      let wRms = 0, wN = 0;
+      for (let i = 0; i < N; i++) if (ocean[i]) {
+        wRms += windAnnualU[i] * windAnnualU[i] + windAnnualV[i] * windAnnualV[i]; wN++;
+      }
+      currentWindForcing = {
+        source: 'final_simulated_jan_jul_wind_mean', windRmsMs: wN ? Math.sqrt(wRms / wN) : 0,
+        solver: 'Stommel-Munk wind-stress curl, water-column scaled',
       };
     }
 
@@ -2120,7 +2154,7 @@
       params,
       W, H,
       N,
-      elev, ocean, biome: null,
+      elev, ocean, lakeMask: terrain.lakeMask || new Uint8Array(N), biome: null,
       tempAnnual: new Float32Array(N),
       tempJul, tempJan,
       tempAnnualC: tYearC, tempJulC: tJulC, tempJanC: tJanC,
@@ -2134,6 +2168,7 @@
       column,
       windAnnualU, windAnnualV, windJulU, windJulV, windJanU, windJanV,
       currentU: current.u, currentV: current.v, upwelling: current.upwelling || new Float32Array(N),
+      currentWindForcing,
       currentTempAnomaly,
       landInfluence, ampArr, latDeg: GEO.latDeg,
       snowCover, seaIce,
@@ -2175,8 +2210,11 @@
 
   function explainCell(world, i, seasonName) {
     // seasonName: 'annual' | 'jul' | 'jan'
-    const y = Math.floor(i / W);
-    const x = i - y * W;
+    // The read-only --explain path reconstructs a sparse world without
+    // running generateWorld(), so use the world's grid instead of module W/H.
+    const Wd = world.W || W, Hd = world.H || H;
+    const y = Math.floor(i / Wd);
+    const x = i - y * Wd;
     const lat = GEO.latDeg[y];
     const out = [];
     const ocean = world.ocean[i] === 1;
@@ -2193,13 +2231,13 @@
       if (t < -2) out.push("海冰封住海面");
     } else {
       out.push(`陆地 · 海拔 ${Math.round(elev)} m`);
-      const xm = x === 0 ? W - 1 : x - 1;
-      const xp = x === W - 1 ? 0 : x + 1;
+      const xm = x === 0 ? Wd - 1 : x - 1;
+      const xp = x === Wd - 1 ? 0 : x + 1;
       const ym = y > 0 ? y - 1 : y;
-      const yp = y < H - 1 ? y + 1 : y;
-      const dE = (world.elev[yp * W + x] - world.elev[ym * W + x]) / 2;
-      const dN = (world.elev[ym * W + x] - world.elev[yp * W + x]) / 2;
-      const dX = (world.elev[y * W + xp] - world.elev[y * W + xm]) / 2;
+      const yp = y < Hd - 1 ? y + 1 : y;
+      const dE = (world.elev[yp * Wd + x] - world.elev[ym * Wd + x]) / 2;
+      const dN = (world.elev[ym * Wd + x] - world.elev[yp * Wd + x]) / 2;
+      const dX = (world.elev[y * Wd + xp] - world.elev[y * Wd + xm]) / 2;
       const uphill = uu * dX + vv * dN;
       if (uphill > 0.6 && pr > 350) out.push("迎风坡：水汽被地形抬升，雨下得勤");
       else if (uphill < -0.6 && pr < 500) out.push("背风坡：雨影让这里偏干");

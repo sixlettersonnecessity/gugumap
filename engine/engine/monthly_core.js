@@ -58,7 +58,7 @@ function prepareMonthlyContext(world, params) {
   for (let m = 0; m < 12; m++) { const dec = tilt * Math.sin(2 * Math.PI * (m - 3) / 12) * DEG; for (let y = 0; y < H; y++) F[m][y] = Math.max(0, Math.sin(latRad[y]) * Math.sin(dec) + Math.cos(latRad[y]) * Math.cos(dec) * 0.637); }
   for (let y = 0; y < H; y++) { let sm = 0; for (let m = 0; m < 12; m++) sm += F[m][y]; Fmean[y] = sm / 12; Fd[y] = F[6][y] - Fmean[y]; if (Math.abs(Fd[y]) < 1e-5) Fd[y] = 1e-5; }
   return { latDeg, latRad, cosLat, dxM, dyM, gx, gy, F, Fmean, Fd,
-    drainage: buildDrainage(world.elev, world.ocean, W, H) };
+    drainage: buildDrainage(world.elev, world.ocean, W, H, world.lakeMask || null) };
 }
 
 function runMonthlyBaseline(world, params, feedbackMonthly, warmState = null, ctxArg = null) {
@@ -514,6 +514,7 @@ function runMonthlyBaseline(world, params, feedbackMonthly, warmState = null, ct
           // salt mass budget per unit area: (S1-S0)V = S1*E - S0*Q (V=50000 mm)
           saltBudgetMonthly[m] += (s1 - s0) * 50000 - s1 * ev + s0 * q;
         }
+        if (year === 0 && typeof params.onMonthComplete === 'function') params.onMonthComplete(m + 1);
       }
     }
     if (!warmState && year === -1) {
@@ -682,8 +683,16 @@ function runMonthlyClimate(world, params) {
   const ctx = prepareMonthlyContext(world, params);
   const swSens = new Float32Array(world.H);
   for (let y = 0; y < world.H; y++) { const c = Math.max(0.05, Math.cos((90 - (y + 0.5) * 180 / world.H) * Math.PI / 180)); swSens[y] = 340 * (0.65 + 0.35 * c) * 0.30; }
+  const progress = typeof params.onProgress === 'function' ? params.onProgress : null;
   for (let it = 0; it < iters; it++) {
-    res = runMonthlyBaseline(world, params, feedback, warmState, ctx);
+    let iterationParams = params;
+    if (progress) {
+      iterationParams = Object.assign({}, params, {
+        onMonthComplete: (month) => progress(100 * (it + month / 12) / iters, '月循环耦合', `第 ${it + 1}/${iters} 轮 · ${month}/12 月`),
+      });
+      progress(100 * it / iters, '月循环耦合', `第 ${it + 1}/${iters} 轮 · 准备月循环`);
+    }
+    res = runMonthlyBaseline(world, iterationParams, feedback, warmState, ctx);
     if (!warmState) warmState = res.warmStart;
     used = it + 1;
     if (it === iters - 1) break;
@@ -736,11 +745,18 @@ function runMonthlyClimate(world, params) {
     }
     maxResidual = maxAbs(candR);
     couplingHistory.push(maxResidual);
-    if (it >= 1 && maxResidual < tolK) { converged = true; res.coupling = { iterations: used, maxResidualK: maxResidual, tolK, converged: true, method: useAnderson ? 'anderson' : 'relax', history: couplingHistory }; applyBlend(); return res; }
+    if (it >= 1 && maxResidual < tolK) {
+      converged = true;
+      res.coupling = { iterations: used, maxResidualK: maxResidual, tolK, converged: true, method: useAnderson ? 'anderson' : 'relax', history: couplingHistory };
+      applyBlend();
+      if (progress) progress(100, '月循环耦合完成', `收敛：${used} 轮，残差 ${maxResidual.toFixed(4)} K`);
+      return res;
+    }
     feedback = unflatten(cand);
   }
   res.coupling = { iterations: used, maxResidualK: maxResidual, tolK, converged: converged || maxResidual < tolK, history: couplingHistory };
   applyBlend();
+  if (progress) progress(100, '月循环耦合完成', `结束：${used} 轮，残差 ${maxResidual.toFixed(4)} K`);
   return res;
 }
 
