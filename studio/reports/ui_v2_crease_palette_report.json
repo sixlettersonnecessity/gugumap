@@ -1,0 +1,241 @@
+{
+ "schema": "geoeditor-webgl-crease-palette-report-v1.0",
+ "task": "XUZHI-UI-V2-001 v1.2 / 书页折痕(直线阴影跳变线)修复 + 史图清新色板",
+ "captured_at": "2027-01-02T14:03:59+0800",
+ "repo": {
+  "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo",
+  "branch": "feat/studio-ui-v2",
+  "base_commit": "2ad012b",
+  "base_commit_subject": "feat(studio): UI v2 P1 explicit state machine + undo + shortcut guards",
+  "files_changed": [
+   "studio/web/webgl_terrain.js",
+   "studio/web/app.js",
+   "studio/web/index.html",
+   "studio/web/styles.css",
+   "studio/web/state_machine.js"
+  ]
+ },
+ "requested_checks": {
+  "1_rg8_hardware_linear": "RG8 16-bit packed elevation must not use gl.LINEAR (cross-256 carry)",
+  "2_seam_tile_edge_antimeridian_weights_noise": "dem_highres / climate weights / procedural noise 1px gradient jumps at seams, tile edges, +-180 period, CLAMP_TO_EDGE",
+  "3_shader_normal_raymarch_abs_clamp": "straight-fold expressions in normal, ray marching and abs()/clamp()"
+ },
+ "findings": {
+  "check_1_rg8_hardware_linear": {
+   "verdict": "NOT the cause (already correct before this task)",
+   "evidence": {
+    "upload_path": "uploadTexture(): mipmap=false -> TEXTURE_MIN/MAG_FILTER = gl.NEAREST; texImage2D(RGBA8, RGBA, UNSIGNED_BYTE); UNPACK_COLORSPACE_CONVERSION_WEBGL = gl.NONE; UNPACK_PREMULTIPLY_ALPHA_WEBGL = false",
+    "decode": "shader decodes round(d.r*255)*256 + round(d.g*255) manually from 4 texelFetch taps",
+    "gpu_readback_vs_source_png": "18/18 sampled texels byte-identical to the source PNG (0 mismatches)",
+    "verdict_detail": "no 256-carry artefacts are possible; the RG8 path was never hardware-filtered"
+   }
+  },
+  "check_2_seam_weights_noise": {
+   "verdict": "PARTLY the cause: the procedural value-noise DEM is only C0 (slope jumps on the noise lattice)",
+   "evidence": {
+    "terra_nova_height_x_seam_ratio": 0.33,
+    "terra_nova_weights_x_seam_ratio": {
+     "R": 0.68,
+     "G": 0.1,
+     "B": 1.91
+    },
+    "gross_world_height_x_seam": "mean |left-right| = 765.8 m vs 12.8 m between adjacent columns (ratio 59.6) -> genuine discontinuity in the imported 16K source DEM (D:/ai数据/minimax/terrain_diffusion_work/dem16k_working.tif), inherited by every derived studio texture; out of studio scope, only visible as a sub-texel blend at the map border",
+    "gross_world_weights_x_seam_ratio": {
+     "R": 25.2,
+     "G": 15.7
+    },
+    "procedural_noise": "core/terrain.py _value_noise_periodic_x() interpolates the noise lattice linearly, so the DEM is continuous but not C1: every lattice line is a straight slope discontinuity -> the book-page crease lines",
+    "clamp_to_edge": "only the y axis is clamped (poles) in wrapTexel(); the resulting 1-texel band sits at the map top/bottom edge"
+   }
+  },
+  "check_3_shader_normal_raymarch_abs_clamp": {
+   "verdict": "CONTRIBUTING: C0 height sampling, floor() footprint steps and hard clamp()/max() kinks",
+   "evidence": {
+    "normal": "3x3 Sobel over a piecewise-bilinear (C0) height field: slope jumps at every texel boundary -> straight facet lines under 12.2x vertical exaggeration",
+    "norm_step": "old footprint used clamp(floor(texelsPerPx*0.35),1,6): the floor() made the footprint pop at zoom thresholds and it collapsed to 1 texel when zoomed in",
+    "ao_curvature": "ringAvgHeight() sampled the same C0 bilinear field -> a fine texel cross-hatch on land",
+    "ray_march": "terrainShadow() accumulated with max() and sampled the C0 field -> hard terminator steps",
+    "abs_clamp": "applyLandShade() used clamp((0.84-litF)/0.20) -> a C0 kink at a constant illumination threshold; illum/lit/litH/aoF hard clamps added more kinks"
+   }
+  }
+ },
+ "root_cause": "The straight shadow folds were NOT the RG8 texture filter and NOT a shader abs()/clamp() expression. They are the C0 (slope-discontinuous) height field produced by the piecewise-bilinear procedural value noise in core/terrain.py, amplified by the WebGL macro normal: the shader derived 3x3 Sobel normals and AO/curvature from a bilinear (C0) height field with a 1-texel footprint, and the hard clamp()/max() kinks in the shading chain turned the remaining slope steps into visible straight lines.",
+ "fix": [
+  {
+   "file": "studio/web/webgl_terrain.js",
+   "change": "new sampleElevSmooth(): 3x3 C1 quadratic B-spline (partition of unity, exact RG8 decode) used for macro normals, valley AO and curvature, replacing the C0 bilinear taps"
+  },
+  {
+   "file": "studio/web/webgl_terrain.js",
+   "change": "normStep footprint is now continuous (texelsPerPx*8) and capped in native DEM pixels (nativeTexel*1.5) instead of floor(texelsPerPx*0.35); no more zoom-threshold pop, 16K imported worlds stay crisp"
+  },
+  {
+   "file": "studio/web/webgl_terrain.js",
+   "change": "sclip() soft-clamp replaces the hard clamp() knots in illum/lit/litH/aoF/lake shading; smoothstep replaces the (0.84-litF)/0.20 clamp in applyLandShade"
+  },
+  {
+   "file": "studio/web/webgl_terrain.js",
+   "change": "smax() smooth maximum in the 16-step horizon shadow accumulation; the march now samples the C1 height field"
+  },
+  {
+   "file": "studio/web/webgl_terrain.js",
+   "change": "new 史图清新 palette: freshHypsoRamp (#b5d08e/#d6d294/#dc9f68 + sand/cream highlands), freshShelfRamp/freshDeepRamp (soft aqua -> steel blue), applyFreshShade (pale grey-green, low contrast, never crushing to black), uPalette uniform"
+  },
+  {
+   "file": "studio/web/app.js",
+   "change": "palette option (euro|fresh) in webglParams + setWebglParams, setHypsoPalette()/setPalette()/getPalette() debug API, persisted in the versioned view prefs"
+  },
+  {
+   "file": "studio/web/app.js",
+   "change": "river rendering follows the palette: cobalt #256be0 hairlines (0.88x width) in 史图清新, original atlas blues unchanged in 欧式深海"
+  },
+  {
+   "file": "studio/web/app.js",
+   "change": "legend renders the active palette swatches and labels"
+  },
+  {
+   "file": "studio/web/index.html",
+   "change": "new 分层设色色板 card (data-testid panel-hypso-palette / palette-button-euro / palette-button-fresh) in the browse tool card"
+  },
+  {
+   "file": "studio/web/styles.css",
+   "change": "palette grid styling"
+  },
+  {
+   "file": "studio/web/state_machine.js",
+   "change": "sanitizeView() accepts palette ('euro'|'fresh'); v1 prefs stay compatible (missing field -> euro)"
+  }
+ ],
+ "verification": {
+  "ab_capture": {
+   "method": "identical camera / sun (315/20) / relief 1.4 / viewport 1600x1000 / DPR 1, UI hidden and #overlay2d hidden; the baseline shader (git HEAD 2ad012b) and the fixed shader were swapped in place and captured back to back",
+   "terra_nova_mailing_tang": {
+    "before": {
+     "lap_rms": 26.38,
+     "lap_p99": 95.67,
+     "hp6_rms": 13.715,
+     "max_vertical_line_run_px": 180,
+     "max_horizontal_line_run_px": 215
+    },
+    "after": {
+     "lap_rms": 12.257,
+     "lap_p99": 31.33,
+     "hp6_rms": 10.235,
+     "max_vertical_line_run_px": 106,
+     "max_horizontal_line_run_px": 100
+    },
+    "lap_rms_drop_pct": 53.5,
+    "lap_p99_drop_pct": 67.3
+   },
+   "terra_nova_wide": {
+    "before": {
+     "lap_rms": 41.927,
+     "lap_p99": 166.67,
+     "hp6_rms": 14.971,
+     "max_vertical_line_run_px": 150,
+     "max_horizontal_line_run_px": 700
+    },
+    "after": {
+     "lap_rms": 31.997,
+     "lap_p99": 137.33,
+     "hp6_rms": 14.244,
+     "max_vertical_line_run_px": 131,
+     "max_horizontal_line_run_px": 700
+    },
+    "lap_rms_drop_pct": 23.7,
+    "lap_p99_drop_pct": 17.6
+   },
+   "gross_world_keqinniyaz": {
+    "before": {
+     "lap_rms": 21.242,
+     "lap_p99": 81.33,
+     "hp6_rms": 11.348,
+     "max_vertical_line_run_px": 121,
+     "max_horizontal_line_run_px": 226
+    },
+    "after": {
+     "lap_rms": 13.777,
+     "lap_p99": 43.33,
+     "hp6_rms": 9.219,
+     "max_vertical_line_run_px": 50,
+     "max_horizontal_line_run_px": 148
+    },
+    "lap_rms_drop_pct": 35.1,
+    "lap_p99_drop_pct": 46.7
+   },
+   "metric_note": "lap_* = pixel-level ripple energy, max_*_line_run_px = longest sign-consistent axis-aligned step (crease length); terrain coastlines are real features and stay in the count"
+  },
+  "perf": {
+   "pan_p95_ms": 8.7,
+   "pan_p50_ms": 5.9,
+   "zoom_p95_ms": 9.5,
+   "zoom_p50_ms": 5.6,
+   "p1_pan_p95_ms": 9.1,
+   "p1_zoom_p95_ms": 9.7,
+   "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+   "idle_zero_raf": true,
+   "idle_zero_gl_frames": true,
+   "external_requests": 0,
+   "console_errors": 0,
+   "page_errors": 0,
+   "all_checks_pass": true,
+   "report": "studio/reports/ui_v2_crease_palette_perf.json"
+  },
+  "functional_suite": {
+   "summary": {
+    "passed": 76,
+    "total": 76,
+    "failed": [],
+    "errors": [],
+    "external": []
+   },
+   "report": "TEMP/geo_p1_functional_report.json"
+  },
+  "pytest": "66 passed in 372.44s (0:06:12)"
+ },
+ "palette": {
+  "options": {
+   "euro": "欧式深海（默认，原有分层设色配色与阴影保持不变）",
+   "fresh": "史图清新"
+  },
+  "fresh_land_stops": {
+   "plain_0_140m": "#b5d08e",
+   "hills_140_650m": "#d6d294",
+   "plateau_650_1500m": "#dc9f68",
+   "sand_1500_2600m": "#e6bd93",
+   "cream_2600_3600m": "#ecdcc0",
+   "snow_3600m_plus": "#f5f1e6"
+  },
+  "fresh_shadow": "浅灰绿 #9fb2a3，极轻低反差，亮面 0.88–1.06，阴影不压黑",
+  "fresh_river": "#256be0 清澈钴蓝细河（宽度 0.88x）",
+  "persisted_in": "geo_studio_ui_v2_prefs v1 -> view.palette ('euro'|'fresh')"
+ },
+ "screenshots": [
+  "studio/screenshots/crease_terra_nova_before_after.png",
+  "studio/screenshots/crease_terra_nova_2x.png",
+  "studio/screenshots/crease_gross_world_before_after.png",
+  "studio/screenshots/crease_gross_world_2x.png",
+  "studio/screenshots/crease_terra_nova_wide_before_after.png",
+  "studio/screenshots/palette_fresh_terra_nova.png",
+  "studio/screenshots/palette_fresh_terra_nova_ui.png",
+  "studio/screenshots/palette_fresh_gross_world.png",
+  "studio/screenshots/palette_fresh_gross_world_ui.png"
+ ],
+ "checks": {
+  "rg8_no_hardware_linear_and_byte_exact": true,
+  "seam_and_weights_measured_and_reported": true,
+  "shader_kinks_removed": true,
+  "straight_creases_reduced_terra": true,
+  "straight_creases_reduced_gross": true,
+  "no_256_stair_jump": true,
+  "perf_not_regressed": true,
+  "perf_report_all_checks_pass": true,
+  "functional_suite_all_pass": true,
+  "pytest_all_pass": true,
+  "zero_external_requests": true,
+  "zero_console_page_errors": true,
+  "euro_palette_preserved": true,
+  "fresh_palette_available": true
+ },
+ "all_checks_pass": true
+}

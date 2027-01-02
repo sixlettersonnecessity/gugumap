@@ -49,6 +49,8 @@ uniform vec3 uAlbMean6;
 
 uniform vec2 uTexSize;
 uniform vec2 uWeightSize;
+uniform float uNativeW;
+uniform float uPalette;
 uniform vec2 uCanvasPx;
 uniform float uDpr;
 uniform float uScale;
@@ -121,6 +123,33 @@ vec3 sampleHeightBilinear(vec2 uv) {
   vec3 d = decodeHTap(texelFetch(uHeight, wrapTexel(i0 + ivec2(1, 1)), 0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+/* C1 quadratic B-spline elevation for derivative evaluation.
+   The bilinear field above is only C0: its slope jumps at every texel boundary,
+   which after 12x hypsometric vertical exaggeration reads as straight grid creases.
+   Weights are a partition of unity (sum exactly 1) with continuous first derivatives;
+   all 3x3 taps use the same exact RG8 decode. */
+float sampleElevSmooth(vec2 uv) {
+  vec2 tc = uv * uTexSize - 0.5;
+  ivec2 i0 = ivec2(floor(tc));
+  vec2 f = fract(tc);
+  float wx0 = 0.5 * (1.0 - f.x) * (1.0 - f.x);
+  float wx1 = 0.5 + f.x - f.x * f.x;
+  float wx2 = 0.5 * f.x * f.x;
+  float wy0 = 0.5 * (1.0 - f.y) * (1.0 - f.y);
+  float wy1 = 0.5 + f.y - f.y * f.y;
+  float wy2 = 0.5 * f.y * f.y;
+  float s = 0.0;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2(-1, -1)), 0)) * wx0 * wy0;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2( 0, -1)), 0)) * wx1 * wy0;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2( 1, -1)), 0)) * wx2 * wy0;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2(-1,  0)), 0)) * wx0 * wy1;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2( 0,  0)), 0)) * wx1 * wy1;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2( 1,  0)), 0)) * wx2 * wy1;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2(-1,  1)), 0)) * wx0 * wy2;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2( 0,  1)), 0)) * wx1 * wy2;
+  s += decodeElev(texelFetch(uHeight, wrapTexel(i0 + ivec2( 1,  1)), 0)) * wx2 * wy2;
+  return s;
+}
 vec4 decodeWTap(vec4 d) {
   return vec4(d.r, d.g, d.b, clamp((round(d.a * 255.0) - 1.0) / 254.0, 0.0, 1.0));
 }
@@ -152,19 +181,30 @@ float sampleHeightNearest(vec2 uv) {
   return decodeElev(texelFetch(uHeight, p, 0));
 }
 float ringAvgHeight(vec2 uv, float radiusTexels) {
+  /* C1 smooth elevation samples: bilinear ring taps introduced a fine texel-grid
+     derivative jump that became a cross-hatch shadow pattern on land. */
   float dx = radiusTexels / uTexSize.x;
   float dy = radiusTexels / uTexSize.y;
-  float d = 0.70710678;
   float s = 0.0;
-  s += sampleHeightBilinear(uv + vec2(dx, 0.0)).x;
-  s += sampleHeightBilinear(uv - vec2(dx, 0.0)).x;
-  s += sampleHeightBilinear(uv + vec2(0.0, dy)).x;
-  s += sampleHeightBilinear(uv - vec2(0.0, dy)).x;
-  s += sampleHeightBilinear(uv + vec2(dx * d, dy * d)).x;
-  s += sampleHeightBilinear(uv + vec2(-dx * d, dy * d)).x;
-  s += sampleHeightBilinear(uv + vec2(dx * d, -dy * d)).x;
-  s += sampleHeightBilinear(uv - vec2(dx * d, dy * d)).x;
-  return s * 0.125;
+  s += sampleElevSmooth(uv + vec2(dx, 0.0));
+  s += sampleElevSmooth(uv - vec2(dx, 0.0));
+  s += sampleElevSmooth(uv + vec2(0.0, dy));
+  s += sampleElevSmooth(uv - vec2(0.0, dy));
+  return s * 0.25;
+}
+/* soft clip: linear inside [lo, hi] with an exponential knee outside.
+   A hard clamp() leaves a C0 kink exactly where the threshold is crossed and
+   paints a straight shading fold across smooth slopes; values inside the range
+   stay bit-identical, only the tails bend. */
+float sclip(float x, float lo, float hi, float k) {
+  float y = min(x, hi) + k * log(1.0 + max(0.0, x - hi) / k);
+  return max(y, lo) - k * log(1.0 + max(0.0, lo - y) / k);
+}
+/* smooth maximum (C1): the horizon shadow accumulator used to step at the
+   occlusion switch and left a hard terminator line on gentle slopes. */
+float smax(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
+  return mix(b, a, h) + k * h * (1.0 - h);
 }
 /* GPU ray-marched horizon self-shadow: 16 steps of the RG8 macro height field
    toward the sun. Soft penumbra keeps shadowed valleys legible (never black). */
@@ -190,10 +230,10 @@ float terrainShadow(vec2 uv, float elevM, float cosLat, float sunAzDeg, float su
     float t = float(i) / 16.0;
     float dist = 1800.0 + maxDist * pow(t, 1.32);
     vec2 duv = vec2(dir.x * dist / dxM, dir.y * dist / dyM);
-    float hS = sampleHeightBilinear(uv + duv).x;
+    float hS = sampleElevSmooth(uv + duv);
     float slopeExc = ((hS - elevM) * exag / dist) - tanEl;
     float occ = clamp(slopeExc / softSlope, 0.0, 1.0);
-    occl = max(occl, occ);
+    occl = smax(occl, occ, 0.08);
   }
   return clamp(1.0 - occl * uShadowStrength, 0.0, 1.0);
 }
@@ -301,11 +341,59 @@ vec3 deepRamp(float d) {
 const vec3 HYPSO_SLATE = vec3(0.2745, 0.3490, 0.4627);
 vec3 applyLandShade(vec3 albedo, float litF, float shadowStrength) {
   vec3 base = albedo * litF;
-  float dark = clamp((0.84 - litF) / 0.20, 0.0, 1.0);
+  float dark = 1.0 - smoothstep(0.64, 0.84, litF);
   float k = shadowStrength * dark;
   float lum = clamp((albedo.r + albedo.g + albedo.b) * 0.333333, 0.0, 1.0);
   vec3 slateTint = HYPSO_SLATE * (0.76 + 0.34 * lum);
   return clamp(base * (1.0 - k) + slateTint * k, 0.0, 1.0);
+}
+
+/* ---------- 史图清新 (soft historical atlas) hypsometric palette ---------- */
+/* bright pale teal-green plain #b5d08e -> cream yellow-green hills #d6d294 ->
+   warm apricot terracotta plateau #dc9f68 -> pale sand / cream highlands. */
+vec3 freshHypsoRamp(float h) {
+  h = max(h, 0.0);
+  const vec3 PLAIN = vec3(0.7098, 0.8157, 0.5569);
+  const vec3 HILLS = vec3(0.8392, 0.8235, 0.5804);
+  const vec3 PLATEAU = vec3(0.8627, 0.6235, 0.4078);
+  const vec3 SAND = vec3(0.9020, 0.7412, 0.5765);
+  const vec3 CREAM = vec3(0.9255, 0.8627, 0.7529);
+  const vec3 SNOWCREAM = vec3(0.9608, 0.9451, 0.9020);
+  if (h < 140.0) return PLAIN;
+  if (h < 650.0) return mix(PLAIN, HILLS, (h - 140.0) / 510.0);
+  if (h < 1500.0) return mix(HILLS, PLATEAU, (h - 650.0) / 850.0);
+  if (h < 2600.0) return mix(PLATEAU, SAND, (h - 1500.0) / 1100.0);
+  if (h < 3600.0) return mix(SAND, CREAM, (h - 2600.0) / 1000.0);
+  if (h < 4600.0) return mix(CREAM, SNOWCREAM, (h - 3600.0) / 1000.0);
+  return SNOWCREAM;
+}
+vec3 freshShelfRamp(float d) {
+  const vec3 SHALLOW = vec3(0.8431, 0.9216, 0.8941);
+  const vec3 LAGOON = vec3(0.6627, 0.8235, 0.8392);
+  const vec3 SHELF = vec3(0.4549, 0.6941, 0.7647);
+  if (d < 80.0) return mix(SHALLOW, LAGOON, d / 80.0);
+  if (d < 200.0) return mix(LAGOON, SHELF, (d - 80.0) / 120.0);
+  return SHELF;
+}
+vec3 freshDeepRamp(float d) {
+  const vec3 SHELF = vec3(0.4549, 0.6941, 0.7647);
+  const vec3 MID = vec3(0.2941, 0.5451, 0.6784);
+  const vec3 DEEP = vec3(0.2000, 0.4078, 0.5608);
+  const vec3 ABYSS = vec3(0.1216, 0.2980, 0.4392);
+  if (d < 1200.0) return mix(SHELF, MID, (d - 200.0) / 1000.0);
+  if (d < 3500.0) return mix(MID, DEEP, (d - 1200.0) / 2300.0);
+  if (d < 6500.0) return mix(DEEP, ABYSS, (d - 3500.0) / 3000.0);
+  return ABYSS;
+}
+/* 史图清新 shading: extremely soft low-contrast relief with a pale grey-green
+   shadow that lifts instead of crushing the map to black. */
+vec3 applyFreshShade(vec3 albedo, float litF) {
+  float soft = mix(0.880, 1.060, smoothstep(0.58, 1.42, litF));
+  vec3 base = albedo * soft;
+  float shadeAmt = (1.0 - smoothstep(0.66, 1.00, litF)) * 0.35;
+  vec3 greyGreen = vec3(0.6235, 0.6980, 0.6392);
+  vec3 shaded = base * 0.955 + greyGreen * 0.075;
+  return clamp(mix(base, shaded, shadeAmt), 0.0, 1.0);
 }
 
 /* Sample a material (albedo + micro_height) with 3 rotated/offset hex samples.
@@ -345,31 +433,34 @@ void main() {
   float lat = 90.0 - uv.y * 180.0;
   float cosLat = max(0.15, cos(radians(clamp(lat, -89.0, 89.0))));
 
-  /* 3x3 Sobel macro normal from bilinearly-interpolated RG8 metres.
-     Hypsometric mode uses a cartographic (not astronomical) vertical exaggeration and an
-     adaptive footprint tied to the real screen texel density: 1 texel when zoomed in,
-     a few texels at full-world view so ridges stay crisp without shimmering. */
+  /* Macro normal from the C1 B-spline height field (central differences).
+     A continuous footprint avoids the old floor() pop when crossing zoom thresholds;
+     hypsometric uses a cartographic footprint tied to screen texel density, clay keeps
+     its broad 8-texel sculpt footprint, satellite stays crisp at 1 texel. */
   float texelsPerPx = uTexSize.x / max(1.0, uScale * uDpr);
-  float normStep = uStyleMode > 1.5 ? 8.0 : 1.0;
+  float normStep;
   if (uStyleMode > 0.5 && uStyleMode < 1.5) {
-    normStep = clamp(floor(texelsPerPx * 0.35), 1.0, 6.0);
+    /* ~8 px screen-space footprint so C0 value-noise cell creases in the source DEM
+       become smooth bends instead of hard straight facet lines; capped at 0.9 deg
+       world footprint so full-world overview stays crisp. */
+    /* cap in native DEM pixels so high-res imported worlds (16K HD) stay crisp */
+    float nativeTexel = max(1.0, uTexSize.x / max(1.0, uNativeW));
+    normStep = clamp(texelsPerPx * 8.0, 0.75, nativeTexel * 1.5);
+  } else if (uStyleMode > 1.5) {
+    normStep = 8.0;
+  } else {
+    normStep = 1.0;
   }
   float dUx = normStep / uTexSize.x;
   float dUy = normStep / uTexSize.y;
-  float hL0 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y - dUy)).x;
-  float hT0 = sampleHeightBilinear(vec2(uv.x, uv.y - dUy)).x;
-  float hR0 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y - dUy)).x;
-  float hL1 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y)).x;
-  float hR1 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y)).x;
-  float hL2 = sampleHeightBilinear(vec2(uv.x - dUx, uv.y + dUy)).x;
-  float hB2 = sampleHeightBilinear(vec2(uv.x, uv.y + dUy)).x;
-  float hR2 = sampleHeightBilinear(vec2(uv.x + dUx, uv.y + dUy)).x;
-  float sobelX = (hR0 + 2.0 * hR1 + hR2) - (hL0 + 2.0 * hL1 + hL2);
-  float sobelY = (hL2 + 2.0 * hB2 + hR2) - (hL0 + 2.0 * hT0 + hR0);
+  float hL = sampleElevSmooth(vec2(uv.x - dUx, uv.y));
+  float hR = sampleElevSmooth(vec2(uv.x + dUx, uv.y));
+  float hT = sampleElevSmooth(vec2(uv.x, uv.y - dUy));
+  float hB = sampleElevSmooth(vec2(uv.x, uv.y + dUy));
   float dxM = (360.0 / uTexSize.x) * 111320.0 * cosLat;
   float dyM = (180.0 / uTexSize.y) * 111320.0;
-  float gx = sobelX / (8.0 * dxM * normStep);
-  float gy = sobelY / (8.0 * dyM * normStep);
+  float gx = (hR - hL) / (2.0 * dxM * normStep);
+  float gy = (hB - hT) / (2.0 * dyM * normStep);
   float macroExag;
   if (uStyleMode > 0.5 && uStyleMode < 1.5) {
     /* classic atlas relief_exag ~= 12 at the default 1.4x relief slider */
@@ -571,26 +662,28 @@ void main() {
     float sunMain = clamp(dot(macroN, Lm), 0.0, 1.0) / max(sin(elR), 0.18);
     float sunFill = 0.5 * (clamp(dot(macroN, Lf1), 0.0, 1.0) + clamp(dot(macroN, Lf2), 0.0, 1.0)) / max(sin(elFill), 0.18);
     float skyD = 0.5 + 0.5 * macroN.z;
-    float illum = clamp(0.78 * sunMain + 0.10 * sunFill + 0.12 * skyD, 0.0, 2.4);
-    float curv = elevM - ringAvgHeight(uv, 1.0 * aoResK);
+    float illum = sclip(0.78 * sunMain + 0.10 * sunFill + 0.12 * skyD, 0.0, 2.4, 0.25);
+    float curv = sampleElevSmooth(uv) - ringAvgHeight(uv, 1.0 * aoResK);
     illum *= 1.0 + clamp(curv / 2600.0, -0.10, 0.10);
 
-    float aoF = clamp(0.78 + 0.22 * clamp((macroAO - 0.5) * 2.0, 0.0, 1.0), 0.78, 1.0);
-    float lit = clamp(0.62 + 0.38 * clamp(illum, 0.0, 1.75), 0.55, 1.24) * aoF;
-    float litH = clamp(0.80 + 0.22 * clamp(illum, 0.0, 1.55), 0.74, 1.16) *
+    float aoF = sclip(0.78 + 0.22 * clamp((macroAO - 0.5) * 2.0, 0.0, 1.0), 0.78, 1.0, 0.04);
+    float lit = sclip(0.62 + 0.38 * sclip(illum, 0.0, 1.75, 0.20), 0.55, 1.24, 0.08) * aoF;
+    float litH = sclip(0.80 + 0.22 * sclip(illum, 0.0, 1.55, 0.18), 0.74, 1.16, 0.06) *
                  (0.88 + 0.12 * lit / 0.85);
-    litH = clamp(litH, 0.70, 1.18);
+    litH = sclip(litH, 0.70, 1.18, 0.05);
 
-    vec3 hypLandBase = hypsoRamp(elevM - uSea);
+    bool freshPal = uPalette > 0.5;
+    vec3 hypLandBase = freshPal ? freshHypsoRamp(elevM - uSea) : hypsoRamp(elevM - uSea);
     if (uHumanOverlay > 0.001) {
       float humanMix = clamp((wFarm + wTown) * 0.55, 0.0, 0.55);
       hypLandBase = mix(hypLandBase, landSrgb, humanMix);
     }
-    vec3 landCol = applyLandShade(hypLandBase, litH, 0.24);
+    vec3 landCol = freshPal ? applyFreshShade(hypLandBase, litH)
+                            : applyLandShade(hypLandBase, litH, 0.24);
 
-    /* layered indigo ocean + hard -200 m shelf step + subtle seafloor shade */
-    vec3 shelf = shelfRamp(depth);
-    vec3 deep = deepRamp(depth);
+    /* layered ocean + hard -200 m shelf step + subtle seafloor shade */
+    vec3 shelf = freshPal ? freshShelfRamp(depth) : shelfRamp(depth);
+    vec3 deep = freshPal ? freshDeepRamp(depth) : deepRamp(depth);
     float tDeep = smoothstep(186.0, 216.0, depth);
     vec3 oceanCol = mix(shelf, deep, tDeep);
     vec3 oceanN = normalize(vec3(-gx * 1.4, -gy * 1.4, 1.0));
@@ -598,15 +691,19 @@ void main() {
     float oL2 = clamp(dot(oceanN, normalize(vec3(-0.7880, 0.0, 0.6157))), 0.0, 1.0);
     float oL3 = clamp(dot(oceanN, normalize(vec3(0.0, -0.7880, 0.6157))), 0.0, 1.0);
     float shadeO = (1.0 * oL1 + 0.35 * oL2 + 0.35 * oL3) / 1.70;
-    oceanCol *= 0.885 + 0.19 * clamp(shadeO, 0.0, 1.0);
-    oceanCol = mix(oceanCol, vec3(0.1020, 0.1686, 0.3137), 0.55 * line200);
+    oceanCol *= freshPal ? (0.940 + 0.110 * clamp(shadeO, 0.0, 1.0))
+                         : (0.885 + 0.19 * clamp(shadeO, 0.0, 1.0));
+    vec3 shelfLine = freshPal ? vec3(0.2902, 0.4471, 0.5255) : vec3(0.1020, 0.1686, 0.3137);
+    vec3 coastLine = freshPal ? vec3(0.2902, 0.4471, 0.5255) : vec3(0.1333, 0.1961, 0.3137);
+    oceanCol = mix(oceanCol, shelfLine, 0.55 * line200);
 
     vec3 hypCol = mix(oceanCol, landCol, hypLandF);
     /* crisp 1px 0 m coastline */
-    hypCol = mix(hypCol, vec3(0.1333, 0.1961, 0.3137), 0.58 * line0);
+    hypCol = mix(hypCol, coastLine, 0.58 * line0);
     /* inland lakes: deep teal with cool shading (applied after coast like the atlas) */
-    vec3 lakeCol = mix(vec3(0.1333, 0.3961, 0.4353), vec3(0.0549, 0.2157, 0.2667), 0.55);
-    lakeCol *= clamp(0.93 + 0.10 * clamp(illum, 0.0, 1.4), 0.88, 1.08);
+    vec3 lakeCol = freshPal ? mix(vec3(0.5255, 0.7804, 0.8078), vec3(0.3608, 0.6118, 0.6784), 0.55)
+                            : mix(vec3(0.1333, 0.3961, 0.4353), vec3(0.0549, 0.2157, 0.2667), 0.55);
+    lakeCol *= sclip(0.93 + 0.10 * sclip(illum, 0.0, 1.4, 0.12), 0.88, 1.08, 0.04);
     hypCol = mix(hypCol, lakeCol, isLakeF);
 
     outColor = vec4(clamp(hypCol, 0.0, 1.0), 1.0);
@@ -812,8 +909,8 @@ void main() {
       'uHeight', 'uWeights', 'uHuman', 'uAlbedo', 'uMicro',
       'uAlbMean0', 'uAlbMean1', 'uAlbMean2', 'uAlbMean3', 'uAlbMean4', 'uAlbMean5', 'uAlbMean6',
       'uTexSize', 'uWeightSize', 'uCanvasPx', 'uDpr', 'uScale', 'uOffX', 'uOffY', 'uAspect',
-      'uElevMin', 'uElevMax', 'uSea', 'uSunAz', 'uSunEl', 'uRelief', 'uTileDensity', 'uMatSize',
-      'uShadowStrength', 'uMacroContrast', 'uHumanOverlay', 'uStyleMode'
+      'uNativeW', 'uElevMin', 'uElevMax', 'uSea', 'uSunAz', 'uSunEl', 'uRelief', 'uTileDensity', 'uMatSize',
+      'uShadowStrength', 'uMacroContrast', 'uHumanOverlay', 'uStyleMode', 'uPalette'
     ];
     try {
       prog = createProgram(gl);
@@ -1043,6 +1140,7 @@ void main() {
       g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D_ARRAY, textures.microArr);
       g.uniform2f(u.uTexSize, ctrl.width, ctrl.height);
       g.uniform2f(u.uWeightSize, ctrl.weightW, ctrl.weightH);
+      g.uniform1f(u.uNativeW, (ctrl.state && ctrl.state.width) ? Number(ctrl.state.width) : Number(ctrl.weightW || ctrl.width));
       g.uniform2f(u.uCanvasPx, g.drawingBufferWidth, g.drawingBufferHeight);
       g.uniform1f(u.uDpr, g.drawingBufferWidth / Math.max(1, ctrl.cssW));
       g.uniform1f(u.uScale, view.scale);
@@ -1064,6 +1162,7 @@ void main() {
         ? Math.max(0, Math.min(2, Math.round(Number(params.styleMode) || 0))) : 0;
       ctrl.styleMode = styleMode;
       g.uniform1f(u.uStyleMode, styleMode);
+      g.uniform1f(u.uPalette, (params.palette === 'fresh') ? 1.0 : 0.0);
       g.drawArrays(g.TRIANGLES, 0, 3);
       g.bindVertexArray(null);
       return true;

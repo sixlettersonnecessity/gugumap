@@ -139,6 +139,20 @@
               <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
               <div class="hint" id="layerHint">主视图切换统一在底部胶囊条（仿卫星 / 分层设色 / 白模雕山 / 柯本气候 / Terray 正射），洋流 / 人文 / 经纬网叠加也在胶囊条右侧。左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
             </div>
+            <div class="card" id="hypsoPaletteCard" data-testid="panel-hypso-palette">
+              <h3>分层设色色板 <span class="hint">可选切换</span></h3>
+              <div class="palette-grid" id="hypsoPaletteButtons">
+                <button type="button" data-palette="euro" class="active" data-testid="palette-button-euro" aria-pressed="true" title="欧式深海：原有分层设色配色与阴影保持不变（默认）">
+                  <span class="pal-sw" style="background:linear-gradient(135deg,#8fbf6f 0%,#c2c478 48%,#948a85 100%)"></span>
+                  <b>欧式深海</b><i>原版分层设色（默认）</i>
+                </button>
+                <button type="button" data-palette="fresh" data-testid="palette-button-fresh" aria-pressed="false" title="史图清新：浅青绿平原 · 奶油黄绿丘陵 · 暖杏陶赭高原 · 浅灰绿柔和阴影 · 钴蓝细河">
+                  <span class="pal-sw" style="background:linear-gradient(135deg,#b5d08e 0%,#d6d294 48%,#dc9f68 100%)"></span>
+                  <b>史图清新</b><i>浅青绿 · 奶油丘陵 · 陶赭高原</i>
+                </button>
+              </div>
+              <div class="hint" id="hypsoPaletteHint">欧式深海（默认）：原有分层设色配色与阴影保持不变。可随时切回【史图清新】。</div>
+            </div>
             <div class="card">
               <h3>当前工程</h3>
               <div id="projectInfo" class="kv"></div>

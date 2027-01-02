@@ -45,6 +45,7 @@
     if (typeof raw.styleMode === 'number' && isFinite(raw.styleMode)) {
       out.styleMode = Math.max(0, Math.min(2, Math.round(raw.styleMode)));
     }
+    if (raw.palette === 'euro' || raw.palette === 'fresh') out.palette = raw.palette;
     return out;
   }
 

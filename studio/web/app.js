@@ -62,7 +62,7 @@
     terrainLastDab: null,
     tileImgs: new Map(),
     renderQueued: false,
-    webglParams: { sunAzimuth: 315, sunElev: 20, relief: 1.4, tileDensity: 1.0, shadowStrength: 1.0, macroContrast: 1.0, humanOverlay: 0, styleMode: 0 },
+    webglParams: { sunAzimuth: 315, sunElev: 20, relief: 1.4, tileDensity: 1.0, shadowStrength: 1.0, macroContrast: 1.0, humanOverlay: 0, styleMode: 0, palette: 'euro' },
     glCtrl: null,
     webglRaf: 0,
     interactLoopActive: false,
@@ -268,7 +268,8 @@
       showHuman: !!App.showHuman,
       showGraticule: !!App.showGraticule,
       showRivers: !!App.showRivers,
-      styleMode: Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0))))
+      styleMode: Math.max(0, Math.min(2, Math.round(Number(App.webglParams.styleMode || 0)))),
+      palette: App.webglParams.palette === 'fresh' ? 'fresh' : 'euro'
     };
   }
   function saveViewPrefsDebounced() {
@@ -307,6 +308,10 @@
       }
       if (typeof vp.styleMode === 'number' && webglSupported()) {
         App.webglParams.styleMode = vp.styleMode;
+      }
+      if (vp.palette === 'fresh' || vp.palette === 'euro') {
+        App.webglParams.palette = vp.palette;
+        syncPaletteButtons();
       }
       var vk = vp.viewKey;
       if (vk) {
@@ -549,6 +554,12 @@
   /* ---------------- river width law (screen-px atlas style, f^0.85) ---------------- */
   var RIVER_TIER_PX = { 1: [0.85, 1.9, 3.0], 2: [0.65, 1.2, 1.8], 3: [0.5, 0.75, 1.0] };
   var RIVER_COLORS = { 1: 'rgba(26,102,158,.93)', 2: 'rgba(50,132,184,.88)', 3: 'rgba(98,172,210,.82)' };
+  /* 史图清新: clear cobalt-blue hairlines (#256be0 core) instead of the teal atlas blues */
+  var RIVER_COLORS_FRESH = { 1: 'rgba(37,107,224,.94)', 2: 'rgba(37,129,226,.88)', 3: 'rgba(46,157,232,.80)' };
+  function riverPaletteTable() {
+    return App.webglParams.palette === 'fresh' ? RIVER_COLORS_FRESH : RIVER_COLORS;
+  }
+  function freshPaletteActive() { return App.webglParams.palette === 'fresh'; }
   function riverTierWidth(tier, f) {
     var t = RIVER_TIER_PX[tier] || RIVER_TIER_PX[2];
     var w0 = t[0], wm = t[1], wd = t[2];
@@ -667,7 +678,7 @@
           continue;
         }
         var f = (j + 0.5) / (n - 1);
-        var w = riverWidthPx(tier, f, wscale, zoom);
+        var w = riverWidthPx(tier, f, wscale, zoom) * (freshPaletteActive() ? 0.88 : 1.0);
         var q = Math.round(w * 20) / 20;
         var key = tier + '|' + q;
         var b = binIdx.get(key);
@@ -677,7 +688,7 @@
           paths.push(new Path2D());
           pw.push(q);
           ptier.push(tier);
-          pcolor.push(RIVER_COLORS[tier] || RIVER_COLORS[2]);
+          pcolor.push(riverPaletteTable()[tier] || riverPaletteTable()[2]);
         }
         var path = paths[b];
         if (b !== prevBin) path.moveTo(p0.x, p0.y);
@@ -698,7 +709,8 @@
     var cs = App.canvasSize;
     var cacheKey = [s.toFixed(4), App.view.offX.toFixed(3), App.view.offY.toFixed(3),
       cs.w, cs.h, zoom.toFixed(4), feats.length,
-      App.state ? App.state.river_version : 0].join('|');
+      App.state ? App.state.river_version : 0,
+      App.webglParams.palette || 'euro'].join('|');
     if (!App._riverCache || App._riverCache.key !== cacheKey) {
       App._riverCache = { key: cacheKey, data: rebuildRiverPaths(feats, s, zoom) };
     }
@@ -712,7 +724,7 @@
       if (R.ptier[b] !== 1) continue;
       var wpx = Math.max(0.6, R.pw[b]);
       ctx.lineWidth = wpx + 0.8;
-      ctx.strokeStyle = 'rgba(9,48,72,.16)';
+      ctx.strokeStyle = freshPaletteActive() ? 'rgba(37,107,224,.14)' : 'rgba(9,48,72,.16)';
       ctx.stroke(R.paths[b]);
     }
     for (var c = 0; c < n; c++) {
@@ -1112,16 +1124,32 @@
           : '实时卫星 (WebGL2) · Hex-Tiling + Height-Blend'));
       var wi = (App.glCtrl && App.glCtrl.getInfo) ? App.glCtrl.getInfo() : null;
       if (styleMode === 1) {
-        body += '<div class="lgDesc">实时分层设色：连续高程/水深色带（无阶梯渐变）+ RG8 16 位高程宏观法线 + 16 步定向长投影 + 多半径山谷 AO；太阳方位角/高度角/起伏/长投影/宏观对比与 315°/20° 默认光照全部实时联动。</div>';
-        body += '<div class="lgGrad"></div><div class="lgTicks"><span>-3200m</span><span>海面 0</span><span>1500m</span><span>4200m+</span></div>';
-        body += '<div class="lgRow"><span class="sw" style="background:#8fbf6f"></span><span class="lgName">0–250m 低地绿 / 湿润海岸</span></div>';
-        body += '<div class="lgRow"><span class="sw" style="background:#c2c478"></span><span class="lgName">250–800m 黄绿 / 淡赭</span></div>';
-        body += '<div class="lgRow"><span class="sw" style="background:#ccb070"></span><span class="lgName">800–1500m 暖赭</span></div>';
-        body += '<div class="lgRow"><span class="sw" style="background:#a6805c"></span><span class="lgName">1500–2400m 棕黄</span></div>';
-        body += '<div class="lgRow"><span class="sw" style="background:#948a85"></span><span class="lgName">2400–3300m 高山灰</span></div>';
-        body += '<div class="lgRow"><span class="sw" style="background:#f2f5fa"></span><span class="lgName">3300–4200m+ 雪白</span></div>';
-        if (App.showHuman) {
-          body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（仅低地河谷，色带内轻度融合）</span></div>';
+        if (App.webglParams.palette === 'fresh') {
+          title = '实时分层设色 · 史图清新 (WebGL2)';
+          body += '<div class="lgDesc">史图清新：明亮浅青绿平原 #b5d08e → 奶油黄绿丘陵 #d6d294 → 暖杏陶赭高原 #dc9f68；极轻柔和的浅灰绿低反差阴影（绝不压黑）+ 清澈钴蓝 #256be0 干净细河。</div>';
+          body += '<div class="lgGrad" style="background:linear-gradient(90deg,#b5d08e 0%,#d6d294 36%,#dc9f68 60%,#e6bd93 78%,#ecdcc0 90%,#f5f1e6 100%)"></div>';
+          body += '<div class="lgTicks"><span>0m 平原</span><span>650m 丘陵</span><span>1500m 高原</span><span>3600m+ 高地</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#b5d08e"></span><span class="lgName">0–140m 明亮浅青绿平原</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#d6d294"></span><span class="lgName">140–650m 奶油黄绿丘陵</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#dc9f68"></span><span class="lgName">650–1500m 暖杏陶赭高原</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#e6bd93"></span><span class="lgName">1500–2600m 淡暖沙丘高地</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#ecdcc0"></span><span class="lgName">2600–3600m 奶油色高地</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#f5f1e6"></span><span class="lgName">3600m+ 柔白雪顶</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#a9d2d6"></span><span class="lgName">浅海 / 大陆架（清新浅青）</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#33688f"></span><span class="lgName">深海（沉稳钢蓝，不压黑）</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#256be0"></span><span class="lgName">清澈钴蓝细河 #256be0</span></div>';
+        } else {
+          body += '<div class="lgDesc">实时分层设色：连续高程/水深色带（无阶梯渐变）+ RG8 16 位高程宏观法线 + 16 步定向长投影 + 多半径山谷 AO；太阳方位角/高度角/起伏/长投影/宏观对比与 315°/20° 默认光照全部实时联动。</div>';
+          body += '<div class="lgGrad"></div><div class="lgTicks"><span>-3200m</span><span>海面 0</span><span>1500m</span><span>4200m+</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#8fbf6f"></span><span class="lgName">0–250m 低地绿 / 湿润海岸</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#c2c478"></span><span class="lgName">250–800m 黄绿 / 淡赭</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#ccb070"></span><span class="lgName">800–1500m 暖赭</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#a6805c"></span><span class="lgName">1500–2400m 棕黄</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#948a85"></span><span class="lgName">2400–3300m 高山灰</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#f2f5fa"></span><span class="lgName">3300–4200m+ 雪白</span></div>';
+          if (App.showHuman) {
+            body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（仅低地河谷，色带内轻度融合）</span></div>';
+          }
         }
       } else if (styleMode === 2) {
         body += '<div class="lgDesc">实时白模雕山：暖白石膏山体 + 深石板蓝灰海面，由 RG8 16 位高程连续宏观法线、16 步定向长投影与多半径山谷 AO 雕刻立体感；太阳方位角/高度角/起伏/长投影/宏观对比实时拖动。</div>';
@@ -1145,7 +1173,8 @@
         '× · 长投影 ' + Number(App.webglParams.shadowStrength).toFixed(2) +
         '× · 宏观对比 ' + Number(App.webglParams.macroContrast).toFixed(2) +
         '× · 风格 ' + ['实时卫星', '实时分层设色', '实时白模'][styleMode] +
-        ' · 平铺密度 ' + Number(App.webglParams.tileDensity).toFixed(2) + '×</div>';
+        ' · 平铺密度 ' + Number(App.webglParams.tileDensity).toFixed(2) + '×' +
+        (styleMode === 1 ? (' · 色板 ' + (App.webglParams.palette === 'fresh' ? '史图清新' : '欧式深海')) : '') + '</div>';
       if (App.showHuman && styleMode !== 2) {
         var hs = App.humanStats;
         body += '<div class="lgDesc" style="color:#f0cf9b">人文叠加：' +
@@ -1914,6 +1943,7 @@
       $('macroContrast').value = String(p.macroContrast);
       $('macroContrastVal').textContent = Number(p.macroContrast).toFixed(2) + '×';
     }
+    syncPaletteButtons();
     var engBtns = document.querySelectorAll('#engineModeButtons button');
     for (var i = 0; i < engBtns.length; i++) {
       var isWebgl = engBtns[i].getAttribute('data-engine') === 'webgl';
@@ -1921,6 +1951,37 @@
     }
     var ft = $('frostedToggle');
     if (ft) ft.checked = !!App.frosted;
+  }
+  function syncPaletteButtons() {
+    var cur = App.webglParams.palette === 'fresh' ? 'fresh' : 'euro';
+    var btns = document.querySelectorAll('#hypsoPaletteButtons button[data-palette]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-palette') === cur;
+      btns[i].classList.toggle('active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var hint = $('hypsoPaletteHint');
+    if (hint) {
+      hint.textContent = cur === 'fresh'
+        ? '史图清新已启用：浅青绿平原 #b5d08e · 奶油黄绿丘陵 #d6d294 · 暖杏陶赭高原 #dc9f68；浅灰绿低反差柔和阴影；河网为清澈钴蓝 #256be0 细河。'
+        : '欧式深海（默认）：原有分层设色配色与阴影保持不变。可随时切回【史图清新】。';
+    }
+  }
+  function setHypsoPalette(name) {
+    var p = name === 'fresh' ? 'fresh' : 'euro';
+    App.webglParams.palette = p;
+    syncWebglControls();
+    if (currentViewKey() !== 'hypso') {
+      selectView('hypso');
+    } else {
+      if (App.layer === 'webgl') renderLegend();
+      requestRender();
+    }
+    saveViewPrefsDebounced();
+    showToast(p === 'fresh'
+      ? '已切换【史图清新】色板：浅青绿平原 · 奶油丘陵 · 陶赭高原 · 钴蓝细河'
+      : '已切换【欧式深海】色板（默认配色）');
+    return App.webglParams.palette;
   }
   function setWebglParams(patch) {
     if (!patch) return Object.assign({}, App.webglParams);
@@ -1933,6 +1994,7 @@
     if (patch.shadowStrength !== undefined) p.shadowStrength = Math.max(0.0, Math.min(1.5, Number(patch.shadowStrength)));
     if (patch.macroContrast !== undefined) p.macroContrast = Math.max(0.4, Math.min(2.0, Number(patch.macroContrast)));
     if (patch.styleMode !== undefined) p.styleMode = Math.max(0, Math.min(2, Math.round(Number(patch.styleMode) || 0)));
+    if (patch.palette !== undefined) p.palette = patch.palette === 'fresh' ? 'fresh' : 'euro';
     if (patch.humanOverlay !== undefined) {
       App.showHuman = !!Number(patch.humanOverlay);
       p.humanOverlay = App.showHuman ? 1 : 0;
@@ -3286,6 +3348,9 @@
     document.querySelectorAll('#layerPill button[data-view]').forEach(function (b) {
       b.addEventListener('click', function () { selectView(b.getAttribute('data-view')); });
     });
+    document.querySelectorAll('#hypsoPaletteButtons button[data-palette]').forEach(function (b) {
+      b.addEventListener('click', function () { setHypsoPalette(this.getAttribute('data-palette')); });
+    });
     if ($('webglRealtimeToggle')) {
       $('webglRealtimeToggle').addEventListener('change', function () { setRealtimeLighting(this.checked); });
     }
@@ -3696,6 +3761,8 @@
       setSun: function (az, el) { return setWebglParams({ sunAzimuth: az, sunElev: el }); },
       setHumanOverlay: setHumanOverlay,
       setStyleMode: function (n) { return setWebglParams({ styleMode: n }); },
+      setPalette: function (name) { return setHypsoPalette(name); },
+      getPalette: function () { return App.webglParams.palette === 'fresh' ? 'fresh' : 'euro'; },
       selectView: selectView,
       setRealtimeLighting: setRealtimeLighting,
       getViewKey: function () { return currentViewKey(); },
