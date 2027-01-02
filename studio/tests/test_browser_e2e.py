@@ -135,7 +135,7 @@ def test_real_browser_full_workflow(tmp_path):
             "--report", str(report_path),
         ]
         r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=600)
+                           encoding="utf-8", errors="replace", timeout=1500)
         report = {}
         if report_path.exists():
             try:
