@@ -49,7 +49,7 @@ EXPECT_PARAMS = {
 }
 
 RIVER_JS = """() => {
-    const A = window.__geoDebug.getApp();
+    const A = window.__studio.getApp();
     const R = A._riverCache && A._riverCache.data;
     if (!R) return null;
     let minw = 1e9, maxw = 0;
@@ -141,34 +141,34 @@ def main(argv=None):
         page.on("requestfailed", lambda req: bag["failed_requests"].append({"url": req.url, "err": req.failure}))
 
         page.goto(base + "/", wait_until="load", timeout=120000)
-        page.wait_for_function("() => window.__geoDebug && window.__geoDebug.getState()", timeout=90000)
+        page.wait_for_function("() => window.__studio && window.__studio.getState()", timeout=90000)
         page.select_option("#projectSelect", args.project)
         page.wait_for_function(
-            "(name) => { const s = window.__geoDebug.getState(); return s && s.name === name; }",
+            "(name) => { const s = window.__studio.getState(); return s && s.name === name; }",
             arg=args.project, timeout=60000)
-        page.evaluate("() => window.__geoDebug.setLayer('webgl')")
+        page.evaluate("() => window.__studio.setLayer('webgl')")
         page.wait_for_function(
-            "() => { const g = window.__geoDebug.getWebgl(); return g && (g.ready || g.error); }",
+            "() => { const g = window.__studio.getWebgl(); return g && (g.ready || g.error); }",
             timeout=300000)
-        if page.evaluate("() => window.__geoDebug.getWebgl().error || ''"):
-            _fail("WebGL2 error: %r" % page.evaluate("() => window.__geoDebug.getWebgl().error"))
+        if page.evaluate("() => window.__studio.getWebgl().error || ''"):
+            _fail("WebGL2 error: %r" % page.evaluate("() => window.__studio.getWebgl().error"))
 
         # switch to the live hypsometric view via the sole view switcher (bottom pill)
         page.locator('#layerPill button[data-view="hypso"]').click()
         page.wait_for_function(
-            "() => { const g = window.__geoDebug.getWebgl();"
+            "() => { const g = window.__studio.getWebgl();"
             " return g && g.ready && !g.loading && g.style_mode === 1 && g.height_hd_in_use; }",
             timeout=300000)
 
         state = page.evaluate(
-            "() => { const s = window.__geoDebug.getState();"
+            "() => { const s = window.__studio.getState();"
             " return s ? {name: s.name, width: s.width, height: s.height} : null; }")
         if not state or state["name"] != args.project:
             _fail("project not loaded: %r" % state)
         if (state["width"] or 0) < 2048:
             _fail("not the real gross 16K project, width=%r" % state["width"])
 
-        params = page.evaluate("() => window.__geoDebug.getWebglParams()")
+        params = page.evaluate("() => window.__studio.getWebglParams()")
         for k, want in EXPECT_PARAMS.items():
             got = params.get(k)
             if got is None or abs(float(got) - float(want)) > 1e-6:
@@ -177,10 +177,10 @@ def main(argv=None):
         if not page.locator("#showRivers").is_checked():
             page.locator("#showRivers").check()
             page.wait_for_timeout(200)
-        if not page.evaluate("() => !!window.__geoDebug.getApp().showRivers"):
+        if not page.evaluate("() => !!window.__studio.getApp().showRivers"):
             _fail("river layer is not visible")
 
-        gl = page.evaluate("() => window.__geoDebug.getWebgl()")
+        gl = page.evaluate("() => window.__studio.getWebgl()")
         if not gl.get("height_hd_in_use") or not gl.get("height_hd_level"):
             _fail("HD height skin not in use: %r" % gl)
         if gl.get("style_mode") != 1:
@@ -208,7 +208,7 @@ def main(argv=None):
         }
 
         # closeup: same camera/framing as old gross_slot_studio atlas_v7_pure_ulansa
-        page.evaluate("(cam) => window.__geoDebug.zoomTo(cam[0], cam[1], cam[2])", list(CLOSEUP_CAM))
+        page.evaluate("(cam) => window.__studio.zoomTo(cam[0], cam[1], cam[2])", list(CLOSEUP_CAM))
         time.sleep(1.1)
         closeup_stats = _canvas_stats(page)
         if closeup_stats["std"] < 8.0:

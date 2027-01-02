@@ -156,12 +156,12 @@ def _open_webgl_page(p, edge, base_url, viewport, extra_args=None):
     bag = {"external_requests": [], "pageerrors": [], "console_errors": [], "failed_requests": []}
     _track(page, base_url, bag)
     page.goto(base_url.rstrip("/") + "/", wait_until="networkidle", timeout=120000)
-    page.wait_for_function("() => window.__geoDebug && window.__geoDebug.getState()", timeout=90000)
-    page.evaluate("() => window.__geoDebug.setLayer('webgl')")
+    page.wait_for_function("() => window.__studio && window.__studio.getState()", timeout=90000)
+    page.evaluate("() => window.__studio.setLayer('webgl')")
     page.wait_for_function(
-        "() => { const g = window.__geoDebug.getWebgl(); return g && (g.ready || g.error); }",
+        "() => { const g = window.__studio.getWebgl(); return g && (g.ready || g.error); }",
         timeout=180000)
-    info = page.evaluate("() => ({ webgl: window.__geoDebug.getWebgl(), state: window.__geoDebug.getState() })")
+    info = page.evaluate("() => ({ webgl: window.__studio.getWebgl(), state: window.__studio.getState() })")
     if not info["webgl"].get("ready"):
         raise RuntimeError("WebGL renderer not ready: %r" % (info["webgl"],))
     return browser, page, bag, info
@@ -187,11 +187,11 @@ def _rivers_off(page):
 
 
 def _zoom(page, zoom, lon, lat):
-    page.evaluate("([z, lo, la]) => window.__geoDebug.zoomTo(z, lo, la)", [zoom, lon, lat])
+    page.evaluate("([z, lo, la]) => window.__studio.zoomTo(z, lo, la)", [zoom, lon, lat])
 
 
 def _set_params(page, params):
-    return page.evaluate("(p) => window.__geoDebug.setWebglParams(p)", params)
+    return page.evaluate("(p) => window.__studio.setWebglParams(p)", params)
 
 
 def _crop_map(full_png, box, out_path):
@@ -209,7 +209,7 @@ def _crop_map(full_png, box, out_path):
 
 def _check_defaults_and_ui(page, info):
     wg = info["webgl"]
-    params = page.evaluate("() => window.__geoDebug.getWebglParams()")
+    params = page.evaluate("() => window.__studio.getWebglParams()")
     for key, want in DEFAULTS.items():
         got = float(params.get(key))
         if abs(got - want) > 1e-6:
@@ -327,7 +327,7 @@ def _slider_interaction(page):
         m.value = '1.5'; m.dispatchEvent(new Event('input', { bubbles: true }));
     }""")
     time.sleep(0.25)
-    p = page.evaluate("() => window.__geoDebug.getWebglParams()")
+    p = page.evaluate("() => window.__studio.getWebglParams()")
     labels = page.evaluate("""() => ({
         shadow: document.getElementById('shadowStrengthVal').textContent.trim(),
         macro: document.getElementById('macroContrastVal').textContent.trim()
@@ -344,25 +344,25 @@ def _slider_interaction(page):
         m.value = '1'; m.dispatchEvent(new Event('input', { bubbles: true }));
     }""")
     time.sleep(0.25)
-    p2 = page.evaluate("() => window.__geoDebug.getWebglParams()")
+    p2 = page.evaluate("() => window.__studio.getWebglParams()")
     if abs(float(p2["shadowStrength"]) - 1.0) > 1e-6 or abs(float(p2["macroContrast"]) - 1.0) > 1e-6:
         raise RuntimeError("slider reset failed: %r" % (p2,))
     return {"shadow": p["shadowStrength"], "macro": p["macroContrast"], "labels": labels}
 
 
 def _human_generate_roundtrip(page):
-    prev = page.evaluate("() => { const h = window.__geoDebug.getHuman(); return h.stats ? h.stats.seed : null; }")
+    prev = page.evaluate("() => { const h = window.__studio.getHuman(); return h.stats ? h.stats.seed : null; }")
     btn = page.locator("#btnHumanGenerate")
     btn.scroll_into_view_if_needed()
     btn.click()
     page.wait_for_function(
-        "(prev) => { const h = window.__geoDebug.getHuman(); return h && h.show === true && h.stats && h.stats.seed !== prev; }",
+        "(prev) => { const h = window.__studio.getHuman(); return h && h.show === true && h.stats && h.stats.seed !== prev; }",
         arg=prev, timeout=120000)
-    new_seed = page.evaluate("() => window.__geoDebug.getHuman().stats.seed")
+    new_seed = page.evaluate("() => window.__studio.getHuman().stats.seed")
     page.wait_for_function(
-        "(s) => { const g = window.__geoDebug.getWebgl(); return g && g.ready && g.human_stats && g.human_stats.seed === s; }",
+        "(s) => { const g = window.__studio.getWebgl(); return g && g.ready && g.human_stats && g.human_stats.seed === s; }",
         arg=new_seed, timeout=120000)
-    gen_stats = page.evaluate("() => window.__geoDebug.getHuman().stats")
+    gen_stats = page.evaluate("() => window.__studio.getHuman().stats")
     for k in ("high_altitude_farm_pixels", "high_altitude_town_pixels", "high_altitude_human_pixels", "steep_human_pixels"):
         if int(gen_stats.get(k, -1)) != 0:
             raise RuntimeError("generated human layer spilled onto snow/cliff: %s=%r" % (k, gen_stats.get(k)))
@@ -373,12 +373,12 @@ def _human_generate_roundtrip(page):
         raise RuntimeError("human status text missing expected stats: %r" % (status,))
 
     # restore the deterministic seed 0 used by the deliverable screenshots
-    page.evaluate("async () => await window.__geoDebug.generateHuman(0)")
+    page.evaluate("async () => await window.__studio.generateHuman(0)")
     page.wait_for_function(
-        "() => { const g = window.__geoDebug.getWebgl(); const h = window.__geoDebug.getHuman();"
+        "() => { const g = window.__studio.getWebgl(); const h = window.__studio.getHuman();"
         " return g && g.ready && g.human_stats && g.human_stats.seed === 0 && h.stats && h.stats.seed === 0; }",
         timeout=120000)
-    restored = page.evaluate("() => ({ stats: window.__geoDebug.getHuman().stats, status: document.getElementById('humanStatus').textContent.trim() })")
+    restored = page.evaluate("() => ({ stats: window.__studio.getHuman().stats, status: document.getElementById('humanStatus').textContent.trim() })")
     rs = restored["stats"]
     for k in ("high_altitude_farm_pixels", "high_altitude_town_pixels", "high_altitude_human_pixels", "steep_human_pixels"):
         if int(rs.get(k, -1)) != 0:
@@ -417,7 +417,7 @@ def _style_modes_check(page, tmp_dir, map_box):
     # ---- realtime hypsometric (实时分层设色) ----
     page.locator('#layerPill button[data-view="hypso"]').click()
     page.wait_for_function(
-        "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
+        "() => { const g = window.__studio.getWebgl(); const p = window.__studio.getWebglParams();"
         " return g && g.ready && g.style_mode === 1 && Number(p.styleMode) === 1; }", timeout=30000)
     time.sleep(0.8)
     hyp = _canvas_image(page)
@@ -454,7 +454,7 @@ def _style_modes_check(page, tmp_dir, map_box):
     # ---- realtime clay sculpt (实时白模) ----
     page.locator('#layerPill button[data-view="clay"]').click()
     page.wait_for_function(
-        "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
+        "() => { const g = window.__studio.getWebgl(); const p = window.__studio.getWebglParams();"
         " return g && g.ready && g.style_mode === 2 && Number(p.styleMode) === 2; }", timeout=30000)
     time.sleep(0.8)
     clay = _canvas_image(page)
@@ -492,7 +492,7 @@ def _style_modes_check(page, tmp_dir, map_box):
     # ---- back to realtime satellite ----
     page.locator('#layerPill button[data-view="sat"]').click()
     page.wait_for_function(
-        "() => { const g = window.__geoDebug.getWebgl(); const p = window.__geoDebug.getWebglParams();"
+        "() => { const g = window.__studio.getWebgl(); const p = window.__studio.getWebglParams();"
         " return g && g.ready && g.style_mode === 0 && Number(p.styleMode) === 0; }", timeout=30000)
     time.sleep(0.8)
     sat_back = _img_diff_stats(_canvas_image(page), sat_canvas)
@@ -591,7 +591,7 @@ def _capture_hardware(p, edge, base_url, tmp_dir):
         cb.scroll_into_view_if_needed()
         cb.check()
         page.wait_for_function(
-            "() => { const h = window.__geoDebug.getHuman(); return h.show === true && h.stats; }",
+            "() => { const h = window.__studio.getHuman(); return h.show === true && h.stats; }",
             timeout=60000)
         time.sleep(1.0)
         im_h_on = _canvas_image(page)
@@ -601,7 +601,7 @@ def _capture_hardware(p, edge, base_url, tmp_dir):
         status = page.evaluate("() => document.getElementById('humanStatus').textContent.trim()")
         if "人文叠加已开启" not in status or "高海拔误铺 0 像素" not in status:
             raise RuntimeError("human status text wrong: %r" % (status,))
-        human_info = page.evaluate("() => window.__geoDebug.getWebgl()")
+        human_info = page.evaluate("() => window.__studio.getWebgl()")
         hstats = human_info.get("human_stats") or {}
         if int(hstats.get("high_altitude_human_pixels", -1)) != 0 or int(hstats.get("steep_human_pixels", -1)) != 0:
             raise RuntimeError("human_stats show high/steep spill: %r" % (hstats,))
@@ -630,13 +630,13 @@ def _capture_hardware(p, edge, base_url, tmp_dir):
         _zoom(page, 30, VIEW_SNOW[0], VIEW_SNOW[1])
         time.sleep(0.9)
         im_snow_on = _canvas_image(page)
-        page.evaluate("() => window.__geoDebug.setHumanOverlay(false)")
+        page.evaluate("() => window.__studio.setHumanOverlay(false)")
         time.sleep(0.7)
         im_snow_off = _canvas_image(page)
         snow_diff = _img_diff_stats(im_snow_on, im_snow_off)
         if snow_diff["mean"] > 0.05 or snow_diff["changed_frac"] > 0.0005:
             raise RuntimeError("human overlay changed the 30x snow view (diff=%r) -> spill!" % (snow_diff,))
-        page.evaluate("() => window.__geoDebug.setHumanOverlay(true)")
+        page.evaluate("() => window.__studio.setHumanOverlay(true)")
         time.sleep(0.7)
         results["human"]["snow_diff"] = snow_diff
         results["fps_snow_30x"] = _measure_fps(page, 800)
@@ -673,7 +673,7 @@ def _capture_old_relief(p, edge, old_base_url, tmp_dir):
         p, edge, old_base_url, viewport,
         extra_args=["--use-angle=d3d11", "--enable-gpu-rasterization"])
     try:
-        page.evaluate("(p) => window.__geoDebug.setWebglParams(p)",
+        page.evaluate("(p) => window.__studio.setWebglParams(p)",
                       {"sunAzimuth": 205, "sunElev": 38, "relief": 1.4, "tileDensity": 1.0})
         _rivers_off(page)
         _zoom(page, 12, VIEW_RELIEF[0], VIEW_RELIEF[1])
@@ -685,7 +685,7 @@ def _capture_old_relief(p, edge, old_base_url, tmp_dir):
         page.screenshot(path=str(full))
         before_map = _crop_map(full, box, tmp_dir / "before_map_tmp.png")
         _assert_clean_bag(bag, "old-server")
-        params = page.evaluate("() => window.__geoDebug.getWebglParams()")
+        params = page.evaluate("() => window.__studio.getWebglParams()")
         return {
             "fps": fps, "box": box, "map": before_map,
             "stats": _img_stats(Image.open(before_map)),
@@ -842,7 +842,7 @@ def _capture_swiftshader(p, edge, base_url, out_dir):
                     "--ignore-gpu-blocklist"])
     try:
         time.sleep(2.5)
-        wg = page.evaluate("() => window.__geoDebug.getWebgl()")
+        wg = page.evaluate("() => window.__studio.getWebgl()")
         renderer = str(wg.get("renderer") or "")
         if "SwiftShader" not in renderer:
             raise RuntimeError("SwiftShader was not active: %r" % renderer)

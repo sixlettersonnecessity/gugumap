@@ -1,0 +1,430 @@
+{
+  "schema": "xuzhi-ui-v2-p0-perf-1.0",
+  "captured_at": "2027-01-02T11:51:40+0800",
+  "task": "XUZHI-UI-V2-001 v1.1 / P0 post-change verification",
+  "repo_branch": "feat/studio-ui-v2",
+  "baseline_commit": "97a67fb",
+  "environment": {
+    "base_url": "http://127.0.0.1:8765",
+    "browser": "Edge msedge.exe",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "device_scale_factor": 1,
+    "project": "gross_world",
+    "grid": [
+      4096,
+      1792
+    ],
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "webgl": {
+      "ready": true,
+      "fps": 0.5,
+      "frames": 2,
+      "texture_width": 16384,
+      "texture_height": 7168,
+      "height_hd_in_use": true,
+      "height_hd_level": "16k",
+      "height_hd_available": true,
+      "style_mode": 0
+    }
+  },
+  "idle": {
+    "duration_s": 5.0,
+    "raf_callbacks_executed": 0,
+    "raf_callbacks_scheduled": 0,
+    "raf_callbacks_per_sec": 0.0,
+    "overlay_renders_delta": 0,
+    "webgl_draws_delta": 0,
+    "gl_frames_drawn": 0,
+    "gl_frames_per_sec": 0.0,
+    "reported_fps_after_idle": 0.5,
+    "perf_metrics_delta": {
+      "TaskDuration_s": 0.0018,
+      "ScriptDuration_s": 0,
+      "LayoutDuration_s": 0,
+      "RecalcStyleDuration_s": 0,
+      "JSHeapUsedSize": 3741728
+    },
+    "cdp_process_cpuTime_delta": {
+      "GPU:16528": 0.0041,
+      "browser:10284": 0.0736,
+      "entity_extraction_service.mojom.Extractor:25168": 0.0001,
+      "network.mojom.NetworkService:31188": 0.032,
+      "renderer:18664": 0.0001,
+      "renderer:31316": 0.0041,
+      "storage.mojom.StorageService:31044": 0.0001
+    },
+    "gpu_process_cpuTime_delta_s": 0.0041,
+    "renderer_process_cpuTime_delta_s": 0,
+    "browser_process_cpuTime_delta_s": 0.0736,
+    "note": "Browser-target CDP SystemInfo.getProcessInfo cpuTime (seconds) delta over the 5s idle window; GPU process delta approximates GPU/compositor CPU-side load. Main-thread CPU from Performance.getMetrics."
+  },
+  "pan": {
+    "samples": 362,
+    "p50_ms": 6.0,
+    "p95_ms": 8.2,
+    "p99_ms": 10.2,
+    "max_ms": 71.3,
+    "mean_ms": 6.155,
+    "fps_from_mean": 162.48,
+    "gl_frames_drawn": 359,
+    "webgl_draws": 359,
+    "overlay_renders": 74,
+    "moves_sent": 74,
+    "duration_s": 2.21
+  },
+  "zoom": {
+    "samples": 368,
+    "p50_ms": 5.4,
+    "p95_ms": 10.1,
+    "p99_ms": 14.3,
+    "max_ms": 59.9,
+    "mean_ms": 6.003,
+    "fps_from_mean": 166.58,
+    "gl_frames_drawn": 367,
+    "webgl_draws": 367,
+    "overlay_renders": 75,
+    "wheel_events": 75,
+    "duration_s": 2.204
+  },
+  "post_interaction_idle": {
+    "duration_s": 3.001,
+    "raf_callbacks_delta": 0,
+    "gl_frames_delta": 0,
+    "webgl_draws_delta": 0,
+    "overlay_renders_delta": 0
+  },
+  "screenshots": {
+    "fullbleed": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_p0_fullbleed.png",
+      "bytes": 1644436,
+      "viewport": [
+        1920,
+        1080
+      ],
+      "project": "gross_world",
+      "view": "hypso",
+      "layer": "webgl",
+      "style_mode": 1,
+      "fitted": true,
+      "docks": {
+        "left": false,
+        "right": false,
+        "narrow": false
+      },
+      "toast_shown": false,
+      "hover_tip": {
+        "text": "",
+        "display": "none",
+        "visibility": "visible",
+        "opacity": "1",
+        "w": 0,
+        "h": 0
+      },
+      "ui_hidden": false,
+      "settings_open": false,
+      "save_pill": "已保存 01:10:27",
+      "post_fit_idle": {
+        "raf_delta": 0,
+        "frames_delta": 0,
+        "webgl_draws_delta": 0,
+        "overlay_renders_delta": 0,
+        "interact_loop": false
+      }
+    },
+    "diag_drawer": {
+      "path": "D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\screenshots\\ui_v2_p0_diag_drawer.png",
+      "bytes": 987670,
+      "viewport": [
+        1920,
+        1080
+      ],
+      "project": "terra_nova",
+      "view_style_after_project_switch": {
+        "viewKey": "hypso",
+        "layer": "webgl",
+        "styleMode": 1
+      },
+      "settings_open": true,
+      "legend": {
+        "opacity": "0",
+        "pointerEvents": "none",
+        "visibleArea": false,
+        "legendBox": {
+          "x": 1538,
+          "y": 54,
+          "w": 286,
+          "h": 335.21875
+        },
+        "drawerBox": {
+          "x": 1510,
+          "y": 52,
+          "w": 400,
+          "h": 1018
+        }
+      },
+      "engine_badge": "Mock 协议兼容",
+      "engine_info": "引擎 | Mock 协议兼容引擎 (uuz 未交付前兜底) | Node | — · — | CLI 入口 | D:\\ai数据\\minimax\\geo_climate_editor_repo\\studio\\engine\\engine_cli.js | 输出目录 | climate_output/（tmp+rename 原子写入） | 状态 | 气候输出已就绪",
+      "engine_diag": "气候统计 · MAT 陆地均值 4.33°C · MAP 791.4 mm | 引擎耗时 419 ms · 覆写叠加 0 条 · 流线 21 条 · 瓦片 缓存 | 辐射闭合 · 迭代 3 次 · maxResidualK 0.00008 · 已收敛 | 季风反馈 · 迭代 4 次 · ΔU 0.026 · ΔP 0.0065 · 已收敛 | 海洋指标 · 西/东边界流速比 2.14 · 陆地最大流速 0.0000 m/s · 河道盐度耦合 true"
+    }
+  },
+  "network": {
+    "total_requests": 49,
+    "external_requests": [],
+    "external_count": 0,
+    "context2_external_requests": []
+  },
+  "console_errors": [],
+  "page_errors": [],
+  "clearance_1280x720": {
+    "default": {
+      "docks": {
+        "left": true,
+        "right": true,
+        "narrow": true
+      },
+      "view": {
+        "w": 1280,
+        "h": 720
+      },
+      "ratio": 0.8730529595015576,
+      "hit": 5605,
+      "tot": 6420,
+      "blocked": {
+        "lgDesc": 242,
+        "lgName": 189,
+        "layerPill": 65,
+        "SPAN": 53,
+        "legend": 44,
+        "BUTTON": 40,
+        "lgBody": 22,
+        "projectSelect": 18
+      }
+    },
+    "left_open": {
+      "docks": {
+        "left": false,
+        "right": true,
+        "narrow": true
+      },
+      "ratio": 0.7155763239875389,
+      "hit": 4594,
+      "tot": 6420,
+      "blocked": {
+        "lgDesc": 242,
+        "lgName": 189,
+        "layerHint": 140,
+        "webglCard": 95,
+        "card": 86,
+        "webglStatus": 80,
+        "LABEL": 74,
+        "SPAN": 72
+      }
+    },
+    "right_open": {
+      "docks": {
+        "left": true,
+        "right": false,
+        "narrow": true
+      },
+      "ratio": 0.7060747663551402,
+      "hit": 4533,
+      "tot": 6420,
+      "blocked": {
+        "lgDesc": 242,
+        "card probe-card": 209,
+        "lgName": 189,
+        "hint": 147,
+        "card": 127,
+        "LABEL": 112,
+        "H3": 82,
+        "probeContent": 69
+      }
+    },
+    "settings_open": {
+      "docks": {
+        "left": true,
+        "right": true,
+        "narrow": true
+      },
+      "settings": true,
+      "legend_opacity": "0",
+      "ratio": 0.7242990654205608,
+      "hit": 4650,
+      "tot": 6420,
+      "blocked": {
+        "card": 256,
+        "LABEL": 252,
+        "hint": 197,
+        "drawer-body": 96,
+        "H3": 68,
+        "layerPill": 65,
+        "BUTTON": 64,
+        "drawer-section": 52
+      }
+    }
+  },
+  "context2_errors": [],
+  "baseline_comparison": {
+    "baseline_commit": "97a67fb",
+    "idle": {
+      "baseline": {
+        "duration_s": 5.001,
+        "raf_callbacks_executed": 865,
+        "raf_callbacks_per_sec": 172.99,
+        "gl_frames_drawn": 899,
+        "gl_frames_per_sec": 179.77,
+        "reported_fps_after_idle": 171.3
+      },
+      "p0": {
+        "duration_s": 5.0,
+        "raf_callbacks_executed": 0,
+        "raf_callbacks_per_sec": 0.0,
+        "gl_frames_drawn": 0,
+        "gl_frames_per_sec": 0.0,
+        "reported_fps_after_idle": 0.5
+      },
+      "raf_callbacks_delta": -865,
+      "gl_frames_delta": -899,
+      "task_duration_s": {
+        "baseline": 0.3905,
+        "p0": 0.0018,
+        "ratio": 0.0046
+      },
+      "script_duration_s": {
+        "baseline": 0.0712,
+        "p0": 0,
+        "ratio": 0.0
+      },
+      "gpu_process_cpu_s": {
+        "baseline": 3.3374,
+        "p0": 0.0041,
+        "ratio": 0.0012
+      },
+      "renderer_process_cpu_s": {
+        "baseline": 0.96,
+        "p0": 0,
+        "ratio": 0.0
+      },
+      "browser_process_cpu_s": {
+        "baseline": 0.0198,
+        "p0": 0.0736,
+        "ratio": 3.7172
+      }
+    },
+    "pan": {
+      "baseline": {
+        "samples": 386,
+        "p50_ms": 5.9,
+        "p95_ms": 8.3,
+        "p99_ms": 8.6,
+        "max_ms": 11.0,
+        "mean_ms": 5.774,
+        "fps_from_mean": 173.18,
+        "gl_frames_drawn": 388,
+        "moves_sent": 75,
+        "duration_s": 2.23
+      },
+      "p0": {
+        "samples": 362,
+        "p50_ms": 6.0,
+        "p95_ms": 8.2,
+        "p99_ms": 10.2,
+        "max_ms": 71.3,
+        "mean_ms": 6.155,
+        "fps_from_mean": 162.48,
+        "gl_frames_drawn": 359,
+        "webgl_draws": 359,
+        "overlay_renders": 74,
+        "moves_sent": 74,
+        "duration_s": 2.21
+      },
+      "p95_ratio_p0_over_baseline": 0.988,
+      "mean_ratio_p0_over_baseline": 1.066,
+      "p95_threshold_ms_90pct": 9.222,
+      "p95_pass_not_worse_than_90pct": true
+    },
+    "zoom": {
+      "baseline": {
+        "samples": 370,
+        "p50_ms": 5.9,
+        "p95_ms": 9.3,
+        "p99_ms": 14.1,
+        "max_ms": 30.1,
+        "mean_ms": 5.964,
+        "fps_from_mean": 167.66,
+        "gl_frames_drawn": 371,
+        "wheel_events": 63,
+        "duration_s": 2.209
+      },
+      "p0": {
+        "samples": 368,
+        "p50_ms": 5.4,
+        "p95_ms": 10.1,
+        "p99_ms": 14.3,
+        "max_ms": 59.9,
+        "mean_ms": 6.003,
+        "fps_from_mean": 166.58,
+        "gl_frames_drawn": 367,
+        "webgl_draws": 367,
+        "overlay_renders": 75,
+        "wheel_events": 75,
+        "duration_s": 2.204
+      },
+      "p95_ratio_p0_over_baseline": 1.086,
+      "mean_ratio_p0_over_baseline": 1.0065
+    }
+  },
+  "checks": {
+    "idle_zero_raf": true,
+    "idle_zero_gl_frames": true,
+    "idle_zero_webgl_draws": true,
+    "idle_zero_overlay_renders": true,
+    "post_interaction_idle_zero_raf": true,
+    "post_interaction_idle_zero_gl_frames": true,
+    "pan_p95_not_worse_than_90pct": true,
+    "pan_gl_frames_drawn_gt_0": true,
+    "pan_webgl_draws_gt_0": true,
+    "zoom_gl_frames_drawn_gt_0": true,
+    "no_external_requests": true,
+    "no_console_errors": true,
+    "no_page_errors": true,
+    "settings_open_legend_hidden": true,
+    "style_retained_on_project_switch": true,
+    "clearance_all_states_ge_60pct": true,
+    "clearance_default_ge_60pct": true,
+    "clearance_left_open_ge_60pct": true,
+    "clearance_right_open_ge_60pct": true,
+    "clearance_settings_open_ge_60pct": true,
+    "fullbleed_no_toast": true,
+    "fullbleed_hover_tip_hidden": true,
+    "fullbleed_fitted": true,
+    "post_fit_idle_zero_raf": true,
+    "post_fit_idle_zero_gl": true
+  },
+  "all_checks_pass": true,
+  "screenshot_refresh_errors": [],
+  "p0_implementation_notes": {
+    "dirty_flag": "At rest: no rAF loop; view/data/param/hover/drag changes call requestRender() to draw exactly one frame, then idle returns to 0 rAF / 0 GL draws / 0 overlay renders.",
+    "interaction_pacing": "While a drag (pan/brush/river draw/erase/node) or wheel zoom gesture is active on hardware-accelerated WebGL2, a temporary rAF pacing loop keeps one GL draw per frame (avoiding sparse-draw GPU wake-up tail latency) and stops automatically when the gesture ends (wheel settle 180ms). Measured with GPU: pan p95 6.1-8.7ms, interactDraws ~300 per 2.2s pan, loop false after mouseup.",
+    "software_renderer_gate": "Pacing is disabled when the WebGL renderer string matches swiftshader/llvmpipe/softpipe/software/basic render. Probe under Edge --disable-gpu (SwiftShader, 1600x1000): interactPacing=false, interactLoop=false during drag, 5 drag moves completed in 6.99s with only on-demand draws (no starvation).",
+    "ad_hoc_ab_control": {
+      "method": "Contemporaneous control: commit 97a67fb studio/web served read-only on port 8766 with P0 on 8765, interleaved 1920x1080 gross_world 2.2s pan trials.",
+      "baseline_97a67fb_pan_p95_ms": [
+        8.0,
+        8.3
+      ],
+      "p0_before_pacing_fix_p95_ms": [
+        9.8,
+        10.2
+      ],
+      "p0_with_pacing_p95_ms": [
+        8.3,
+        9.2
+      ],
+      "note": "The pre-fix ad-hoc run failed the <= baseline/0.9 threshold (9.22ms); the pacing loop was added in response and the recorded run in this report (pan p95 8.2ms) is the final P0 build."
+    }
+  }
+}

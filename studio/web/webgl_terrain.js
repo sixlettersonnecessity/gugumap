@@ -318,7 +318,7 @@ void main() {
   vec2 uv = vec2((screenCss.x - uOffX) / uScale,
                  (screenCss.y - uOffY) / (uScale * uAspect));
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    outColor = vec4(0.0);
+    outColor = vec4(0.0784, 0.1020, 0.1412, 1.0); /* #141a24 solid backdrop (alpha:false) */
     return;
   }
 
@@ -790,7 +790,7 @@ void main() {
     var gl = null;
     try {
       gl = canvas.getContext('webgl2', {
-        alpha: true,
+        alpha: false,
         antialias: false,
         depth: false,
         stencil: false,
@@ -1032,7 +1032,7 @@ void main() {
       g.viewport(0, 0, g.drawingBufferWidth, g.drawingBufferHeight);
       g.disable(g.DEPTH_TEST);
       g.disable(g.BLEND);
-      g.clearColor(0, 0, 0, 0);
+      g.clearColor(0.0784, 0.1020, 0.1412, 1.0);
       g.clear(g.COLOR_BUFFER_BIT);
       g.useProgram(prog);
       g.bindVertexArray(vao);
@@ -1072,7 +1072,7 @@ void main() {
     ctrl.clear = function () {
       var g = ctrl.gl;
       g.viewport(0, 0, g.drawingBufferWidth, g.drawingBufferHeight);
-      g.clearColor(0, 0, 0, 0);
+      g.clearColor(0.0784, 0.1020, 0.1412, 1.0);
       g.clear(g.COLOR_BUFFER_BIT);
     };
 

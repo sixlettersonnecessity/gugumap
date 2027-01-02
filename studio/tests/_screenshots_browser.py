@@ -39,7 +39,7 @@ def main():
                 if m.type == "error" else None)
         page.on("pageerror", lambda e: ERRORS.append("pageerror: " + str(e)))
         page.goto(base + "/", wait_until="networkidle", timeout=60000)
-        page.wait_for_function("() => window.__geoDebug && window.__geoDebug.getState()", timeout=30000)
+        page.wait_for_function("() => window.__studio && window.__studio.getState()", timeout=30000)
 
         def js(expr, arg=None):
             if arg is None:
@@ -53,7 +53,7 @@ def main():
             return page.locator("#map").bounding_box()
 
         def page_xy(lon, lat):
-            p = js("([lon, lat]) => window.__geoDebug.screenOfLonLat(lon, lat)", [lon, lat])
+            p = js("([lon, lat]) => window.__studio.screenOfLonLat(lon, lat)", [lon, lat])
             b = canvas_box()
             return b["x"] + p["x"], b["y"] + p["y"]
 
@@ -66,7 +66,7 @@ def main():
                 [sel, val])
 
         def get_rivers():
-            return js("() => window.__geoDebug.getRivers()")
+            return js("() => window.__studio.getRivers()")
 
         def wait_until(fn, timeout=30.0, interval=0.2):
             t = time.time() + timeout
@@ -80,15 +80,15 @@ def main():
 
         def wait_tiles(timeout=25.0):
             page.wait_for_function(
-                "() => { const imgs = Array.from(window.__geoDebug.getApp().tileImgs.values()); return imgs.length > 0 && imgs.every(r => r.loaded || r.error); }",
+                "() => { const imgs = Array.from(window.__studio.getApp().tileImgs.values()); return imgs.length > 0 && imgs.every(r => r.loaded || r.error); }",
                 timeout=int(timeout * 1000))
             sleep(0.5)
 
         def select_project(name):
             page.select_option("#projectSelect", name)
-            page.wait_for_function("(n) => window.__geoDebug.getState() && window.__geoDebug.getState().name === n",
+            page.wait_for_function("(n) => window.__studio.getState() && window.__studio.getState().name === n",
                                    arg=name, timeout=30000)
-            page.wait_for_function("() => window.__geoDebug.getView().fitted === true", timeout=15000)
+            page.wait_for_function("() => window.__studio.getView().fitted === true", timeout=15000)
             wait_tiles()
             sleep(0.8)
 
@@ -96,7 +96,7 @@ def main():
             b = canvas_box()
             sp = []
             for lon, lat in pts:
-                p = js("([lon, lat]) => window.__geoDebug.screenOfLonLat(lon, lat)", [lon, lat])
+                p = js("([lon, lat]) => window.__studio.screenOfLonLat(lon, lat)", [lon, lat])
                 sp.append((b["x"] + p["x"], b["y"] + p["y"]))
             page.mouse.move(sp[0][0], sp[0][1])
             page.mouse.down()
@@ -109,8 +109,8 @@ def main():
         # ---------------- 01 pristine generic startup ----------------
         select_project(cfg["terra_project"])
         page.click("#modeBrowse")
-        if js("() => window.__geoDebug.getApp().layer") != "terrain":
-            page.evaluate("() => window.__geoDebug.setRealtimeLighting(false)")
+        if js("() => window.__studio.getApp().layer") != "terrain":
+            page.evaluate("() => window.__studio.setRealtimeLighting(false)")
         page.click("#zoomFit")
         sleep(0.5)
         wait_tiles()
@@ -121,7 +121,7 @@ def main():
 
         # ---------------- showcase project: 02 river redraw + 3 tiers ----------------
         select_project(cfg["showcase_project"])
-        st0 = js("() => window.__geoDebug.getState()")
+        st0 = js("() => window.__studio.getState()")
         assert st0["river_count"] == 0, st0["river_count"]
         assert st0["has_climate"] is False, st0["has_climate"]
         page.click("#modeRiver")
@@ -134,11 +134,11 @@ def main():
             sleep(0.15)
             before = len(get_rivers()["features"])
             drag_points(rv["points"], steps=10)
-            page.wait_for_function("(n) => (window.__geoDebug.getRivers().features || []).length === n",
+            page.wait_for_function("(n) => (window.__studio.getRivers().features || []).length === n",
                                    arg=before + 1, timeout=20000)
             sleep(0.25)
             if idx == 0:
-                main_id = js("() => window.__geoDebug.getApp().selectedRiverId")
+                main_id = js("() => window.__studio.getApp().selectedRiverId")
                 assert main_id, "main river id missing"
 
         page.click('#riverActions button[data-act="redraw"]')
@@ -160,7 +160,7 @@ def main():
             page.mouse.move(qx, qy, steps=10)
             sleep(0.015)
         page.mouse.up()
-        page.wait_for_function("() => window.__geoDebug.getCounts().riverRedrawCalls >= 1", timeout=20000)
+        page.wait_for_function("() => window.__studio.getCounts().riverRedrawCalls >= 1", timeout=20000)
         sleep(1.1)
         feats2 = get_rivers()["features"]
         assert len(feats2) == 3, len(feats2)
@@ -175,7 +175,7 @@ def main():
         sleep(1.0)
         wait_tiles(timeout=25.0)
         sleep(0.8)
-        view = js("() => { const A = window.__geoDebug.getApp(); return {scale: A.view.scale, offX: A.view.offX, offY: A.view.offY, cw: A.canvasSize.w, ch: A.canvasSize.h}; }")
+        view = js("() => { const A = window.__studio.getApp(); return {scale: A.view.scale, offX: A.view.offX, offY: A.view.offY, cw: A.canvasSize.w, ch: A.canvasSize.h}; }")
         print("view after zoom: " + json.dumps(view), flush=True)
         # restore the explore card to its neutral initial prompt for a clean frame
         page.evaluate("() => { const c = document.getElementById('probeContent'); c.innerHTML = '将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。'; c.classList.add('probe-empty'); document.getElementById('probeCoords').textContent = '—'; const t = document.getElementById('hoverTip'); t.style.display = 'none'; }")
@@ -196,10 +196,10 @@ def main():
         hp = cfg["hover_point"]
         hx, hy = page_xy(hp[0], hp[1])
         assert hit_is_canvas(hx, hy), "hover point not on canvas at fit view"
-        cs_before = js("() => window.__geoDebug.getState().checksum")
+        cs_before = js("() => window.__studio.getState().checksum")
         page.mouse.click(hx, hy)
-        page.wait_for_function("(n) => window.__geoDebug.getState().terrain_sculpt_count > n", arg=0, timeout=20000)
-        page.wait_for_function("(c) => window.__geoDebug.getState().checksum !== c", arg=cs_before, timeout=20000)
+        page.wait_for_function("(n) => window.__studio.getState().terrain_sculpt_count > n", arg=0, timeout=20000)
+        page.wait_for_function("(c) => window.__studio.getState().checksum !== c", arg=cs_before, timeout=20000)
         sleep(0.8)
 
         ov = cfg["override"]
@@ -212,7 +212,7 @@ def main():
         page.select_option("#ovClass", "")
         page.fill("#ovLabel", ov["label"])
         page.click("#btnAddOverride")
-        page.wait_for_function("() => ((window.__geoDebug.getState().overrides || {}).overrides || []).length >= 1",
+        page.wait_for_function("() => ((window.__studio.getState().overrides || {}).overrides || []).length >= 1",
                                timeout=20000)
         sleep(0.4)
 
@@ -220,17 +220,17 @@ def main():
         page.wait_for_function("() => !document.getElementById('progressOverlay').classList.contains('hidden')",
                                timeout=10000)
         page.wait_for_function(
-            "() => { const s = window.__geoDebug.getState(); const A = window.__geoDebug.getApp(); return s && s.has_climate && s.climate_version >= 1 && document.getElementById('progressOverlay').classList.contains('hidden') && A.layer === 'climate' && A.showOcean === true && ((A.streamlines && A.streamlines.features) || []).length > 0; }",
+            "() => { const s = window.__studio.getState(); const A = window.__studio.getApp(); return s && s.has_climate && s.climate_version >= 1 && document.getElementById('progressOverlay').classList.contains('hidden') && A.layer === 'climate' && A.showOcean === true && ((A.streamlines && A.streamlines.features) || []).length > 0; }",
             timeout=300000)
         sleep(0.5)
         wait_tiles(timeout=30.0)
         wait_until(lambda: not js("() => document.getElementById('toast').classList.contains('show')"),
                    timeout=8.0, interval=0.25)
-        page.evaluate("([lon, lat]) => window.__geoDebug.setHoverForTest(lon, lat)", [hp[0], hp[1]])
+        page.evaluate("([lon, lat]) => window.__studio.setHoverForTest(lon, lat)", [hp[0], hp[1]])
         page.wait_for_function("() => getComputedStyle(document.getElementById('hoverTip')).display !== 'none'",
                                timeout=15000)
         sleep(0.6)
-        exp = js("() => { const A = window.__geoDebug.getApp(); return (A.hover && A.hover.data) ? {source: A.hover.data.explain_source, climate: A.hover.data.climate_name, soil: A.hover.data.soil_moisture, note: A.hover.data.override_note} : null; }")
+        exp = js("() => { const A = window.__studio.getApp(); return (A.hover && A.hover.data) ? {source: A.hover.data.explain_source, climate: A.hover.data.climate_name, soil: A.hover.data.soil_moisture, note: A.hover.data.override_note} : null; }")
         print("hover data: " + json.dumps(exp, ensure_ascii=False), flush=True)
         assert exp and exp.get("climate") and exp.get("soil") is not None and exp.get("source") == "uuz-explain", exp
         page.screenshot(path=str(out_dir / "04_uuz_closed_loop.png"))

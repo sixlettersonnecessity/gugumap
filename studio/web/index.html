@@ -8,202 +8,31 @@
 </head>
 <body>
 <div id="app">
-  <header id="top">
-    <div class="brand">
-      <div class="brand-mark">◈</div>
-      <div>
-        <h1>GEO ATLAS STUDIO</h1>
-        <div class="brand-sub">通用地理 · 气候 · 水文 16K 编辑器</div>
-      </div>
-    </div>
-    <div class="top-proj">
-      <label for="projectSelect">工程</label>
-      <select id="projectSelect"></select>
-      <span class="pillStat" id="projMeta">—</span>
-    </div>
-    <div class="top-actions">
-      <button id="btnNew">＋ 新建工程</button>
-      <button id="btnImportDem">⬆ 导入外部 DEM</button>
-      <button id="btnImportAzgaar">⬆ 导入 Azgaar/GeoJSON</button>
-      <button id="btnSave">💾 保存</button>
-      <button id="btnExportProj">⬇ 导出工程</button>
-    </div>
-    <div class="top-right">
-      <button id="btnGallery" class="ghost-gold">🖼 图册与海报</button>
-      <button id="btnRecompute" class="primary">⚡ 重算物理气候与洋流</button>
-      <label class="switch" title="默认关闭；仅在加载世界观/剧情扩展包时启用">
-        <input type="checkbox" id="grossToggle">
-        <span class="switch-track"></span>
-        <span class="switch-label">世界观扩展包</span>
-      </label>
-    </div>
-  </header>
-
   <main id="workspace">
-    <aside id="leftBar">
-      <div class="panel-title">工具模式 <span class="hint">严格三选一互斥</span></div>
-      <div class="mode-buttons">
-        <button data-mode="browse" id="modeBrowse" class="mode-btn active">
-          <span class="ico">✋</span><div><b>浏览查看</b><small>左键只平移与查询，零雕刻零改河</small></div>
-        </button>
-        <button data-mode="terrain" id="modeTerrain" class="mode-btn">
-          <span class="ico">⛰</span><div><b>地形雕刻</b><small>仅此模式允许左键刷地形</small></div>
-        </button>
-        <button data-mode="river" id="modeRiver" class="mode-btn">
-          <span class="ico">〰</span><div><b>河道编辑</b><small>点击空白绝不触发地形雕刻</small></div>
-        </button>
+    <section id="mapPanel" data-testid="map-panel">
+      <div id="map" data-testid="map" aria-label="地图舞台（底层 WebGL2 地形 + 顶层 Canvas2D 矢量）">
+        <canvas id="glTerrain" data-testid="gl-terrain"></canvas>
+        <canvas id="overlay2d" data-testid="overlay-2d"></canvas>
       </div>
-
-      <div id="panelBrowse" class="mode-panel">
-        <div class="card">
-          <h3>显示叠加</h3>
-          <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
-          <div class="hint" id="layerHint">主视图切换统一在底部胶囊条（仿卫星 / 分层设色 / 白模雕山 / 柯本气候 / Terray 正射），洋流 / 人文 / 经纬网叠加也在胶囊条右侧。左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
-        </div>
-        <div class="card webgl-card" id="webglCard">
-          <h3>光照与起伏 <span class="badge b-pro">WebGL2</span></h3>
-          <label class="check-row realtime-toggle" title="默认开启：底部胶囊条 [仿卫星] / [分层设色] / [白模雕山] 走 WebGL2 实时渲染；关闭即调回烘焙瓦片，再打开恢复实时"><input type="checkbox" id="webglRealtimeToggle" checked><span>使用 WebGL2 实时光影（默认开）</span></label>
-          <div class="hint" id="webglStatus">正在准备 WebGL2 实时光影…</div>
-          <div class="field-row">
-            <label>太阳方位角 <b id="sunAzimuthVal">315°</b></label>
-            <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="315">
-          </div>
-          <div class="field-row">
-            <label>太阳高度角 <b id="sunElevVal">20°</b></label>
-            <input type="range" id="sunElev" min="8" max="75" step="1" value="20">
-          </div>
-          <div class="field-row">
-            <label>起伏夸张倍率 <b id="reliefScaleVal">1.40×</b></label>
-            <input type="range" id="reliefScale" min="0.5" max="4.0" step="0.05" value="1.4">
-          </div>
-          <div class="field-row">
-            <label>长投影强度 <b id="shadowStrengthVal">1.00×</b></label>
-            <input type="range" id="shadowStrength" min="0" max="1.5" step="0.05" value="1.0">
-          </div>
-          <div class="field-row">
-            <label>宏观起伏对比 <b id="macroContrastVal">1.00×</b></label>
-            <input type="range" id="macroContrast" min="0.4" max="2.0" step="0.05" value="1.0">
-          </div>
-          <div class="field-row">
-            <label>材质平铺密度 <b id="tileDensityVal">1.00×</b></label>
-            <input type="range" id="tileDensity" min="0.5" max="4.0" step="0.05" value="1.0">
-          </div>
-          <div class="btn-row">
-            <button id="btnHumanGenerate">按适宜度生成测试农田 / 城镇</button>
-          </div>
-          <div class="hint" id="humanStatus">人文叠加默认关闭：关闭时保持 100% 纯自然地理；开启后在河谷平原融合农田并叠加矢量城镇/土路 LOD。</div>
-          <div class="hint" id="webglMeta">RG8 16 位高程 · 实时卫星/分层设色/白模 · 长投影 16 步 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
-        </div>
-        <div class="card">
-          <h3>当前工程</h3>
-          <div id="projectInfo" class="kv"></div>
-        </div>
-        <div class="card pro-card" id="tdCard">
-          <h3>Terrain Diffusion 90m / 30m <span class="badge b-pro">Pro</span></h3>
-          <div id="tdStatus" class="hint">检测本地 GPU 中…</div>
-          <button id="btnDiffusion" class="w-full">🧠 启动地形精炼插件</button>
-        </div>
-      </div>
-
-      <div id="panelTerrain" class="mode-panel hidden">
-        <div class="card">
-          <h3>地形笔刷 <span class="hint">仅地形雕刻模式生效</span></h3>
-          <div class="brush-grid" id="brushButtons">
-            <button data-brush="raise" class="active">⛰ 抬山</button>
-            <button data-brush="flatten">▭ 压平</button>
-            <button data-brush="ocean">🌊 挖深海湾</button>
-            <button data-brush="smooth">〜 平滑</button>
-            <button data-brush="erase">🧽 橡皮擦</button>
-          </div>
-          <div class="field-row">
-            <label>笔刷半径 <b id="brushSizeVal">36 px</b></label>
-            <input type="range" id="brushSize" min="6" max="140" value="36">
-          </div>
-          <div class="field-row">
-            <label>笔刷强度 <b id="brushStrVal">0.55</b></label>
-            <input type="range" id="brushStrength" min="5" max="100" value="55">
-          </div>
-          <label class="check-row"><input type="checkbox" id="coastProtect" checked><span>海岸保护（保护岸线不被误改）</span></label>
-          <div class="btn-row">
-            <button id="btnUndo" title="Ctrl+Z">↶ 撤销</button>
-            <button id="btnOrogeny">🏔 河流反推分水岭造山带</button>
-          </div>
-          <div class="hint" id="sculptStat">雕刻笔数：0</div>
-        </div>
-        <div class="card">
-          <h3>地形状态</h3>
-          <div class="kv" id="terrainInfo"></div>
-        </div>
-      </div>
-
-      <div id="panelRiver" class="mode-panel hidden">
-        <div class="card river-card">
-          <h3>河道编辑 <span class="hint">绝不影响地形</span></h3>
-          <div class="river-actions" id="riverActions">
-            <button data-act="free" class="active">✎ 连续自由画河</button>
-            <button data-act="redraw">↻ 选中一笔重画</button>
-            <button data-act="eraser">🧹 橡皮扫除</button>
-            <button data-act="nodes">◎ 微调节点</button>
-          </div>
-          <label class="check-row"><input type="checkbox" id="showNodes"><span>显示节点（默认隐藏）</span></label>
-          <div class="field-row">
-            <label>河道级别</label>
-            <div class="tier-grid" id="tierButtons">
-              <button data-tier="1" class="active">1·大江主干</button>
-              <button data-tier="2">2·一级支流</button>
-              <button data-tier="3">3·细溪</button>
-            </div>
-          </div>
-          <div class="field-row">
-            <label>宽度倍率 <b id="riverWidthVal">1.00×</b></label>
-            <input type="range" id="riverWidth" min="50" max="300" value="100" step="5">
-            <div class="width-preview" id="widthPreview"></div>
-          </div>
-          <div class="field-row hidden" id="eraserRow">
-            <label>橡皮半径 <b id="eraserSizeVal">14 px</b></label>
-            <input type="range" id="eraserSize" min="5" max="48" value="14">
-          </div>
-          <div class="btn-row">
-            <button id="btnRiverSave">💾 保存河道</button>
-            <button id="btnRiverReload">↻ 重新加载</button>
-          </div>
-          <div class="btn-row">
-            <button id="btnClearAuto" class="danger">清空自动 D8 河</button>
-            <button id="btnDeleteRiver" class="danger">删除选中河</button>
-          </div>
-          <div class="hint" id="riverHint">自由画河：按住左键一笔拖完自动抽稀 + Chaikin 平滑。重画会保留 river_id / 名称 / 级别，并替换为新几何与当前 width_scale。</div>
-        </div>
-        <div class="card">
-          <h3>河网列表 <span class="badge" id="riverCountBadge">0</span></h3>
-          <div id="riverList" class="river-list"></div>
-        </div>
-      </div>
-    </aside>
-
-    <section id="mapPanel">
-      <div id="map" aria-label="地图舞台（底层 WebGL2 地形 + 顶层 Canvas2D 矢量）">
-        <canvas id="glTerrain"></canvas>
-        <canvas id="overlay2d"></canvas>
-      </div>
-      <div id="modePill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
-      <div id="plotLabel"></div>
-      <div id="hoverTip"></div>
-      <div id="legend"></div>
-      <div id="layerPill">
-        <button data-view="sat" class="active" title="仿卫星：WebGL2 实时卫星着色（Hex-Tiling 微材质 + 16 步长投影）；不支持 WebGL2 时静默回退烘焙瓦片">仿卫星</button>
-        <button data-view="hypso" title="分层设色：WebGL2 实时分层设色（16 位高程色带 + 立体阴影）；不支持 WebGL2 时静默回退烘焙瓦片">分层设色</button>
-        <button data-view="clay" title="白模雕山：WebGL2 实时白模雕山（16 位高程法线 + 山谷 AO）；不支持 WebGL2 时静默回退烘焙瓦片">白模雕山</button>
-        <button data-view="climate" title="柯本气候（烘焙瓦片）">柯本气候</button>
-        <button data-view="terray" title="Terray 正射（烘焙瓦片）">Terray 正射</button>
+      <div id="modePill" class="glass ui-chrome" data-testid="mode-pill"><span id="modePillDot"></span><span id="modePillText">✋ 浏览查看</span></div>
+      <div id="plotLabel" class="glass ui-chrome"></div>
+      <div id="hoverTip" class="glass ui-chrome"></div>
+      <div id="legend" class="glass ui-chrome" data-testid="legend"></div>
+      <div id="layerPill" class="glass ui-chrome" data-testid="view-pill">
+        <button data-view="sat" data-testid="view-button-sat" class="active" title="仿卫星：WebGL2 实时卫星着色（Hex-Tiling 微材质 + 16 步长投影）；不支持 WebGL2 时静默回退烘焙瓦片">仿卫星</button>
+        <button data-view="hypso" data-testid="view-button-hypso" title="分层设色：WebGL2 实时分层设色（16 位高程色带 + 立体阴影）；不支持 WebGL2 时静默回退烘焙瓦片">分层设色</button>
+        <button data-view="clay" data-testid="view-button-clay" title="白模雕山：WebGL2 实时白模雕山（16 位高程法线 + 山谷 AO）；不支持 WebGL2 时静默回退烘焙瓦片">白模雕山</button>
+        <button data-view="climate" data-testid="view-button-climate" title="柯本气候（烘焙瓦片）">柯本气候</button>
+        <button data-view="terray" data-testid="view-button-terray" title="Terray 正射（烘焙瓦片）">Terray 正射</button>
         <span class="sep"></span>
-        <label class="inline-check"><input type="checkbox" id="showOceanPill"><span>洋流</span></label>
-        <label class="inline-check"><input type="checkbox" id="showHumanPill"><span>人文</span></label>
-        <label class="inline-check"><input type="checkbox" id="showGraticulePill" checked><span>经纬网</span></label>
+        <label class="inline-check"><input type="checkbox" id="showOceanPill" data-testid="toggle-ocean"><span>洋流</span></label>
+        <label class="inline-check"><input type="checkbox" id="showHumanPill" data-testid="toggle-human"><span>人文</span></label>
+        <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
       </div>
-      <div id="zoomControls">
-        <button id="zoomIn" title="放大">＋</button>
-        <button id="zoomOut" title="缩小">－</button>
-        <button id="zoomFit" class="wide" title="适应窗口">适应</button>
+      <div id="zoomControls" class="ui-chrome" data-testid="zoom-controls">
+        <button id="zoomIn" class="glass" title="放大">＋</button>
+        <button id="zoomOut" class="glass" title="缩小">－</button>
+        <button id="zoomFit" class="glass wide" title="适应窗口">适应</button>
       </div>
       <div id="progressOverlay" class="hidden">
         <div class="progress-card">
@@ -217,60 +46,309 @@
       </div>
     </section>
 
-    <aside id="rightBar">
-      <div class="card probe-card">
-        <h3>当前探查 <span class="hint" id="probeCoords">—</span></h3>
-        <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
-      </div>
-
-      <div class="card">
-        <h3>人工气候覆写 <span class="hint">climate_overrides.json</span></h3>
-        <div class="hint">仅须知侧读写；uuz 重算只更新 climate_output/，覆写会自动叠加且永不丢失。</div>
-        <div class="override-form">
-          <div class="mini-grid">
-            <div class="field"><label>经度</label><input id="ovLon" type="number" step="0.5" value="10"></div>
-            <div class="field"><label>纬度</label><input id="ovLat" type="number" step="0.5" value="20"></div>
-            <div class="field"><label>半径°</label><input id="ovRadius" type="number" step="0.5" value="8"></div>
-            <div class="field"><label>Δ气温°C</label><input id="ovTemp" type="number" step="0.5" value="4"></div>
-            <div class="field"><label>降水×</label><input id="ovPscale" type="number" step="0.1" value="1.4"></div>
-            <div class="field"><label>土壤Δ</label><input id="ovSoil" type="number" step="0.05" value="0.1"></div>
+    <div id="uiLayer">
+      <header id="top" data-testid="topbar">
+        <div class="top-cluster top-left glass">
+          <h1 class="sr-only">GEO ATLAS STUDIO</h1>
+          <div class="brand-mark" title="GEO ATLAS STUDIO · 通用地理 · 气候 · 水文 16K 编辑器">◈</div>
+          <div class="proj-cluster">
+            <label class="sr-only" for="projectSelect">工程</label>
+            <select id="projectSelect" data-testid="project-select" title="切换工程"></select>
+            <button id="btnProjectMenu" data-testid="project-menu-button" title="工程操作：新建 / 导入 DEM / 导入 Azgaar / 保存 / 导出 / Terray" aria-haspopup="true" aria-expanded="false">▾</button>
+            <div id="projectMenu" class="dropdown-menu glass" role="menu">
+              <button id="btnNew" data-testid="btn-new-project" role="menuitem">＋ 新建工程</button>
+              <button id="btnImportDem" data-testid="btn-import-dem" role="menuitem">⬆ 导入外部 DEM</button>
+              <button id="btnImportAzgaar" data-testid="btn-import-azgaar" role="menuitem">⬆ 导入 Azgaar/GeoJSON</button>
+              <div class="menu-sep"></div>
+              <button id="btnMenuSave" data-testid="btn-menu-save" role="menuitem">💾 保存工程</button>
+              <button id="btnExportProj" data-testid="btn-export-project" role="menuitem">⬇ 导出工程</button>
+              <div class="menu-sep"></div>
+              <button id="btnTerrayMenu" data-testid="btn-terray-shortcut" role="menuitem">🛰 Terray 导出 / 回烘</button>
+            </div>
           </div>
-          <div class="field"><label>强制气候类（可选）</label><select id="ovClass"><option value="">不强制（按温降重算）</option></select></div>
-          <div class="field"><label>设定标签 / 说明</label><input id="ovLabel" type="text" placeholder="例：龙脊暖谷 / 超自然生态区"></div>
-          <button id="btnAddOverride" class="primary w-full">＋ 添加覆写并叠加</button>
+          <span class="pillStat proj-meta" id="projMeta">—</span>
+          <button id="btnSave" class="save-pill" data-testid="save-action" title="保存工程并打包 Contract v1.0 (Ctrl+S)">
+            <span class="save-dot"></span><span id="saveStateText" data-testid="save-state">已保存</span>
+          </button>
         </div>
-        <div id="overrideList" class="override-list"></div>
-      </div>
-
-      <div class="card engine-card">
-        <h3>物理引擎状态 <span class="badge" id="engineBadge">Mock</span></h3>
-        <div id="engineInfo" class="kv"></div>
-        <div id="engineDiag" class="diag"></div>
-      </div>
-
-      <div class="card">
-        <h3>行星参数面板 <span class="hint">写入 project.json</span></h3>
-        <div class="param-grid" id="planetParams">
-          <div class="field"><label>半径 km</label><input data-pp="radius_km" type="number" step="10"></div>
-          <div class="field"><label>重力 g</label><input data-pp="gravity_g" type="number" step="0.05"></div>
-          <div class="field"><label>轴倾角°</label><input data-pp="axial_tilt_deg" type="number" step="0.5"></div>
-          <div class="field"><label>日照 scale</label><input data-pp="insolation_scale" type="number" step="0.05"></div>
-          <div class="field"><label>自转 rate</label><input data-pp="rotation_rate" type="number" step="0.05"></div>
-          <div class="field"><label>表压 atm</label><input data-pp="surface_pressure_atm" type="number" step="0.05"></div>
-          <div class="field"><label>温室 scale</label><input data-pp="greenhouse_scale" type="number" step="0.05"></div>
-          <div class="field"><label>季风强度</label><input data-pp="monsoon_strength" type="number" step="0.1"></div>
-          <div class="field"><label>洋流强度</label><input data-pp="current_strength" type="number" step="0.1"></div>
-          <label class="check-row"><input data-pp="retrograde" type="checkbox"><span>逆行自转</span></label>
-          <label class="check-row"><input data-pp="tidal_locked" type="checkbox"><span>潮汐锁定</span></label>
+        <div class="top-cluster top-right glass">
+          <button id="btnGallery" class="ghost-gold" data-testid="btn-gallery">🖼 图册海报</button>
+          <button id="btnRecompute" class="primary" data-testid="btn-recompute">⚡ 重算气候</button>
+          <button id="btnSettings" data-testid="btn-settings-diag" aria-expanded="false">⚙ 设置与诊断</button>
         </div>
-        <button id="btnSaveParams" class="w-full">保存行星参数</button>
-      </div>
+      </header>
 
-      <div class="card hidden" id="grossExtensionPanel">
-        <h3>世界观扩展包 <span class="badge b-warn">可选</span></h3>
-        <div class="hint" id="grossExtensionMsg"></div>
-      </div>
-    </aside>
+      <aside id="leftBar" class="dock dock-left ui-chrome" data-testid="left-dock">
+        <button id="leftDockTab" class="dock-tab glass" title="展开/收起工具面板">◂ 工具</button>
+        <div class="dock-content">
+          <div class="panel-title">工具模式 <span class="hint">严格三选一互斥</span></div>
+          <div class="mode-buttons">
+            <button data-mode="browse" id="modeBrowse" data-testid="mode-browse" class="mode-btn active">
+              <span class="ico">✋</span><div><b>浏览查看</b><small>左键只平移与查询，零雕刻零改河</small></div>
+            </button>
+            <button data-mode="terrain" id="modeTerrain" data-testid="mode-terrain" class="mode-btn">
+              <span class="ico">⛰</span><div><b>地形雕刻</b><small>仅此模式允许左键刷地形</small></div>
+            </button>
+            <button data-mode="river" id="modeRiver" data-testid="mode-river" class="mode-btn">
+              <span class="ico">〰</span><div><b>河道编辑</b><small>点击空白绝不触发地形雕刻</small></div>
+            </button>
+          </div>
+
+          <div id="panelBrowse" class="mode-panel">
+            <div class="card">
+              <h3>显示叠加</h3>
+              <label class="check-row"><input type="checkbox" id="showRivers" checked><span>显示河网</span></label>
+              <div class="hint" id="layerHint">主视图切换统一在底部胶囊条（仿卫星 / 分层设色 / 白模雕山 / 柯本气候 / Terray 正射），洋流 / 人文 / 经纬网叠加也在胶囊条右侧。左键拖拽平移，滚轮缩放（0.8×–40×）；悬停查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 解释。</div>
+            </div>
+            <div class="card webgl-card" id="webglCard">
+              <h3>光照与起伏 <span class="badge b-pro">WebGL2</span></h3>
+              <label class="check-row realtime-toggle" title="默认开启：底部胶囊条 [仿卫星] / [分层设色] / [白模雕山] 走 WebGL2 实时渲染；关闭即调回烘焙瓦片，再打开恢复实时"><input type="checkbox" id="webglRealtimeToggle" checked><span>使用 WebGL2 实时光影（默认开）</span></label>
+              <div class="hint" id="webglStatus">正在准备 WebGL2 实时光影…</div>
+              <div class="field-row">
+                <label>太阳方位角 <b id="sunAzimuthVal">315°</b></label>
+                <input type="range" id="sunAzimuth" min="0" max="360" step="1" value="315">
+              </div>
+              <div class="field-row">
+                <label>太阳高度角 <b id="sunElevVal">20°</b></label>
+                <input type="range" id="sunElev" min="8" max="75" step="1" value="20">
+              </div>
+              <div class="field-row">
+                <label>起伏夸张倍率 <b id="reliefScaleVal">1.40×</b></label>
+                <input type="range" id="reliefScale" min="0.5" max="4.0" step="0.05" value="1.4">
+              </div>
+              <div class="field-row">
+                <label>长投影强度 <b id="shadowStrengthVal">1.00×</b></label>
+                <input type="range" id="shadowStrength" min="0" max="1.5" step="0.05" value="1.0">
+              </div>
+              <div class="field-row">
+                <label>宏观起伏对比 <b id="macroContrastVal">1.00×</b></label>
+                <input type="range" id="macroContrast" min="0.4" max="2.0" step="0.05" value="1.0">
+              </div>
+              <div class="field-row">
+                <label>材质平铺密度 <b id="tileDensityVal">1.00×</b></label>
+                <input type="range" id="tileDensity" min="0.5" max="4.0" step="0.05" value="1.0">
+              </div>
+              <div class="btn-row">
+                <button id="btnHumanGenerate">按适宜度生成测试农田 / 城镇</button>
+              </div>
+              <div class="hint" id="humanStatus">人文叠加默认关闭：关闭时保持 100% 纯自然地理；开启后在河谷平原融合农田并叠加矢量城镇/土路 LOD。</div>
+              <div class="hint" id="webglMeta">RG8 16 位高程 · 实时卫星/分层设色/白模 · 长投影 16 步 · 7 组无缝微材质（CC BY 4.0 EOX Sentinel-2）</div>
+            </div>
+            <div class="card">
+              <h3>当前工程</h3>
+              <div id="projectInfo" class="kv"></div>
+            </div>
+            <div class="card pro-card" id="tdCard">
+              <h3>Terrain Diffusion 90m / 30m <span class="badge b-pro">Pro</span></h3>
+              <div id="tdStatus" class="hint">检测本地 GPU 中…</div>
+              <button id="btnDiffusion" class="w-full">🧠 启动地形精炼插件</button>
+            </div>
+          </div>
+
+          <div id="panelTerrain" class="mode-panel hidden">
+            <div class="card">
+              <h3>地形笔刷 <span class="hint">仅地形雕刻模式生效</span></h3>
+              <div class="brush-grid" id="brushButtons">
+                <button data-brush="raise" class="active">⛰ 抬山</button>
+                <button data-brush="flatten">▭ 压平</button>
+                <button data-brush="ocean">🌊 挖深海湾</button>
+                <button data-brush="smooth">〜 平滑</button>
+                <button data-brush="erase">🧽 橡皮擦</button>
+              </div>
+              <div class="field-row">
+                <label>笔刷半径 <b id="brushSizeVal">36 px</b></label>
+                <input type="range" id="brushSize" min="6" max="140" value="36">
+              </div>
+              <div class="field-row">
+                <label>笔刷强度 <b id="brushStrVal">0.55</b></label>
+                <input type="range" id="brushStrength" min="5" max="100" value="55">
+              </div>
+              <label class="check-row"><input type="checkbox" id="coastProtect" checked><span>海岸保护（保护岸线不被误改）</span></label>
+              <div class="btn-row">
+                <button id="btnUndo" title="Ctrl+Z">↶ 撤销</button>
+                <button id="btnOrogeny">🏔 河流反推分水岭造山带</button>
+              </div>
+              <div class="hint" id="sculptStat">雕刻笔数：0</div>
+            </div>
+            <div class="card">
+              <h3>地形状态</h3>
+              <div class="kv" id="terrainInfo"></div>
+            </div>
+          </div>
+
+          <div id="panelRiver" class="mode-panel hidden">
+            <div class="card river-card">
+              <h3>河道编辑 <span class="hint">绝不影响地形</span></h3>
+              <div class="river-actions" id="riverActions">
+                <button data-act="free" class="active">✎ 连续自由画河</button>
+                <button data-act="redraw">↻ 选中一笔重画</button>
+                <button data-act="eraser">🧹 橡皮扫除</button>
+                <button data-act="nodes">◎ 微调节点</button>
+              </div>
+              <label class="check-row"><input type="checkbox" id="showNodes"><span>显示节点（默认隐藏）</span></label>
+              <div class="field-row">
+                <label>河道级别</label>
+                <div class="tier-grid" id="tierButtons">
+                  <button data-tier="1" class="active">1·大江主干</button>
+                  <button data-tier="2">2·一级支流</button>
+                  <button data-tier="3">3·细溪</button>
+                </div>
+              </div>
+              <div class="field-row">
+                <label>宽度倍率 <b id="riverWidthVal">1.00×</b></label>
+                <input type="range" id="riverWidth" min="50" max="300" value="100" step="5">
+                <div class="width-preview" id="widthPreview"></div>
+              </div>
+              <div class="field-row hidden" id="eraserRow">
+                <label>橡皮半径 <b id="eraserSizeVal">14 px</b></label>
+                <input type="range" id="eraserSize" min="5" max="48" value="14">
+              </div>
+              <div class="btn-row">
+                <button id="btnRiverSave">💾 保存河道</button>
+                <button id="btnRiverReload">↻ 重新加载</button>
+              </div>
+              <div class="btn-row">
+                <button id="btnClearAuto" class="danger">清空自动 D8 河</button>
+                <button id="btnDeleteRiver" class="danger">删除选中河</button>
+              </div>
+              <div class="hint" id="riverHint">自由画河：按住左键一笔拖完自动抽稀 + Chaikin 平滑。重画会保留 river_id / 名称 / 级别，并替换为新几何与当前 width_scale。</div>
+            </div>
+            <div class="card">
+              <h3>河网列表 <span class="badge" id="riverCountBadge">0</span></h3>
+              <div id="riverList" class="river-list"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <aside id="rightBar" class="dock dock-right ui-chrome" data-testid="right-dock">
+        <button id="rightDockTab" class="dock-tab glass" title="展开/收起探查与覆写面板">探查 ▸</button>
+        <div class="dock-content">
+          <div class="card probe-card" data-testid="probe-card">
+            <h3>当前探查 <span class="hint" id="probeCoords">—</span></h3>
+            <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
+          </div>
+
+          <div class="card">
+            <h3>人工气候覆写 <span class="hint">climate_overrides.json</span></h3>
+            <div class="hint">仅须知侧读写；uuz 重算只更新 climate_output/，覆写会自动叠加且永不丢失。</div>
+            <div class="override-form">
+              <div class="mini-grid">
+                <div class="field"><label>经度</label><input id="ovLon" type="number" step="0.5" value="10"></div>
+                <div class="field"><label>纬度</label><input id="ovLat" type="number" step="0.5" value="20"></div>
+                <div class="field"><label>半径°</label><input id="ovRadius" type="number" step="0.5" value="8"></div>
+                <div class="field"><label>Δ气温°C</label><input id="ovTemp" type="number" step="0.5" value="4"></div>
+                <div class="field"><label>降水×</label><input id="ovPscale" type="number" step="0.1" value="1.4"></div>
+                <div class="field"><label>土壤Δ</label><input id="ovSoil" type="number" step="0.05" value="0.1"></div>
+              </div>
+              <div class="field"><label>强制气候类（可选）</label><select id="ovClass"><option value="">不强制（按温降重算）</option></select></div>
+              <div class="field"><label>设定标签 / 说明</label><input id="ovLabel" type="text" placeholder="例：龙脊暖谷 / 超自然生态区"></div>
+              <button id="btnAddOverride" class="primary w-full">＋ 添加覆写并叠加</button>
+            </div>
+            <div id="overrideList" class="override-list"></div>
+          </div>
+        </div>
+      </aside>
+
+      <aside id="settingsDrawer" class="closed glass ui-chrome" data-testid="settings-drawer" aria-hidden="true">
+        <div class="drawer-head">
+          <div>
+            <b>⚙ 设置与诊断</b>
+            <div class="hint">设置可调 / 诊断只读（Mock·uuz / Node / CLI / 辐射残差 / 季风收敛 / 流速比）</div>
+          </div>
+          <button id="btnCloseSettings" class="modal-close" title="关闭">✕</button>
+        </div>
+        <div class="drawer-body">
+          <section class="drawer-section" data-testid="settings-pane">
+            <h4>设置 <span class="hint">可调</span></h4>
+            <div class="card">
+              <h3>渲染引擎 <span class="hint">WebGL2 实时 ↔ 烘焙瓦片</span></h3>
+              <div class="engine-switch" id="engineModeButtons">
+                <button data-engine="webgl" data-testid="engine-webgl">WebGL2 实时</button>
+                <button data-engine="baked" data-testid="engine-baked">烘焙瓦片</button>
+              </div>
+              <div class="hint">WebGL2 采用 Dirty-Flag 按需渲染（静止时零重绘）；不支持 WebGL2 时自动静默回退烘焙瓦片。</div>
+            </div>
+            <div class="card">
+              <h3>外观</h3>
+              <label class="check-row" title="默认关闭：零合成开销暗色实底 #141a24；开启后使用 backdrop-filter 毛玻璃，连续 2 秒低于 40 FPS 自动降级并只提示一次">
+                <input type="checkbox" id="frostedToggle" data-testid="toggle-frosted"><span>毛玻璃浮层（可选外观，性能不足自动降级）</span>
+              </label>
+              <div class="hint" id="frostedHint">默认实色底 #141a24：零 backdrop-filter 合成开销。</div>
+            </div>
+            <div class="card">
+              <h3>行星参数 <span class="hint">10 参数滑杆 + 2 布尔 · 写入 project.json</span></h3>
+              <div class="param-sliders" id="planetParams">
+                <div class="slider-row">
+                  <label for="ppRadius">半径 km <b data-pp-val="radius_km">6,371</b></label>
+                  <input id="ppRadius" data-pp="radius_km" data-testid="planet-param-radius_km" type="range" min="500" max="30000" step="10" value="6371">
+                </div>
+                <div class="slider-row">
+                  <label for="ppGravity">重力 g <b data-pp-val="gravity_g">1.00 g</b></label>
+                  <input id="ppGravity" data-pp="gravity_g" data-testid="planet-param-gravity_g" type="range" min="0.2" max="3" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppTilt">轴倾角° <b data-pp-val="axial_tilt_deg">23.5°</b></label>
+                  <input id="ppTilt" data-pp="axial_tilt_deg" data-testid="planet-param-axial_tilt_deg" type="range" min="0" max="90" step="0.5" value="23.5">
+                </div>
+                <div class="slider-row">
+                  <label for="ppInsolation">日照 scale <b data-pp-val="insolation_scale">1.00×</b></label>
+                  <input id="ppInsolation" data-pp="insolation_scale" data-testid="planet-param-insolation_scale" type="range" min="0.2" max="3" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppRotation">自转 rate <b data-pp-val="rotation_rate">1.00×</b></label>
+                  <input id="ppRotation" data-pp="rotation_rate" data-testid="planet-param-rotation_rate" type="range" min="0.1" max="5" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppPressure">表压 atm <b data-pp-val="surface_pressure_atm">1.00 atm</b></label>
+                  <input id="ppPressure" data-pp="surface_pressure_atm" data-testid="planet-param-surface_pressure_atm" type="range" min="0.1" max="10" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppGreenhouse">温室 scale <b data-pp-val="greenhouse_scale">1.00×</b></label>
+                  <input id="ppGreenhouse" data-pp="greenhouse_scale" data-testid="planet-param-greenhouse_scale" type="range" min="0.1" max="5" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppMonsoon">季风强度 <b data-pp-val="monsoon_strength">1.00×</b></label>
+                  <input id="ppMonsoon" data-pp="monsoon_strength" data-testid="planet-param-monsoon_strength" type="range" min="0" max="3" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppCurrent">洋流强度 <b data-pp-val="current_strength">1.00×</b></label>
+                  <input id="ppCurrent" data-pp="current_strength" data-testid="planet-param-current_strength" type="range" min="0" max="3" step="0.01" value="1">
+                </div>
+                <div class="slider-row">
+                  <label for="ppSeaLevel">海平面 m <b data-pp-val="sea_level_m">0</b></label>
+                  <input id="ppSeaLevel" data-pp="sea_level_m" data-testid="planet-param-sea_level_m" type="range" min="-6000" max="4000" step="10" value="0">
+                </div>
+                <label class="check-row"><input data-pp="retrograde" type="checkbox"><span>逆行自转</span></label>
+                <label class="check-row"><input data-pp="tidal_locked" type="checkbox"><span>潮汐锁定</span></label>
+              </div>
+              <button id="btnSaveParams" class="w-full">保存行星参数</button>
+            </div>
+            <div class="card">
+              <h3>可选扩展</h3>
+              <label class="switch" title="默认关闭；仅在加载世界观/剧情扩展包时启用">
+                <input type="checkbox" id="grossToggle">
+                <span class="switch-track"></span>
+                <span class="switch-label">世界观扩展包</span>
+              </label>
+              <div class="hint">默认关闭；仅在加载世界观 / 剧情扩展包时启用。</div>
+            </div>
+            <div class="card hidden" id="grossExtensionPanel">
+              <h3>世界观扩展包 <span class="badge b-warn">可选</span></h3>
+              <div class="hint" id="grossExtensionMsg"></div>
+            </div>
+          </section>
+          <section class="drawer-section" data-testid="diagnostics-pane">
+            <h4>诊断 <span class="hint">只读</span></h4>
+            <div class="card engine-card" data-testid="diagnostics-card">
+              <h3>物理引擎状态 <span class="badge" id="engineBadge">Mock</span></h3>
+              <div id="engineInfo" class="kv"></div>
+              <div id="engineDiag" class="diag"></div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
   </main>
 </div>
 
@@ -343,7 +421,7 @@
     </div>
     <div class="modal-body gallery-body">
       <div class="gallery-grid" id="galleryGrid"></div>
-      <div class="terray-panel">
+      <div class="terray-panel" id="terrayPanel">
         <div class="terray-head"><b>Terray 光追对接</b><span class="hint">喂料 GeoTIFF 海洋 NoData 镂空 · 正射 PNG 回烘 16K 瓦片</span></div>
         <div class="terray-row">
           <button id="btnTerrayExport">⬇ 导出喂料 GeoTIFF（NoData 海洋镂空）</button>

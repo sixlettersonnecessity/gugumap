@@ -99,8 +99,13 @@ def build_state(proj):
     ocean_count = int((proj.dem <= proj.sea_level_m).sum())
     land_count = int(proj.dem.size - ocean_count)
     has_climate = bool(proj.has_climate_output() and summary is not None)
+    try:
+        saved_at_ms = int((proj.path / "project.json").stat().st_mtime * 1000)
+    except OSError:
+        saved_at_ms = None
     return {
         "app_version": APP_VERSION,
+        "saved_at_ms": saved_at_ms,
         "schema_version": SCHEMA_PROJECT,
         "name": proj.name,
         "width": proj.width,

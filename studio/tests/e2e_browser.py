@@ -264,20 +264,20 @@ def run(args):
                     if m.type == "error" else None)
             page.on("pageerror", lambda e: ERRORS.append("pageerror: " + str(e)))
 
-            page.goto(base + "/", wait_until="networkidle", timeout=60000)
-            page.wait_for_function("() => window.__geoDebug && window.__geoDebug.getState()", timeout=30000)
+            page.goto(base + "/", wait_until="load", timeout=60000)
+            page.wait_for_function("() => window.__studio && window.__studio.getState()", timeout=30000)
 
             # ---------------- select the sandbox project ----------------
             page.select_option("#projectSelect", project)
             page.wait_for_function(
-                "(n) => window.__geoDebug.getState() && window.__geoDebug.getState().name === n",
+                "(n) => window.__studio.getState() && window.__studio.getState().name === n",
                 arg=project, timeout=30000)
-            page.wait_for_function("() => window.__geoDebug.getView().fitted === true", timeout=15000)
+            page.wait_for_function("() => window.__studio.getView().fitted === true", timeout=15000)
             page.wait_for_function(
-                "() => Array.from(window.__geoDebug.getApp().tileImgs.values()).some(r => r.loaded)",
-                timeout=20000)
+                "() => { const A = window.__studio.getApp(); const imgs = Array.from(A.tileImgs.values()); if (imgs.some(r => r.loaded)) return true; const g = window.__studio.getWebgl(); return !!(g && g.ready); }",
+                timeout=30000)
             time.sleep(0.8)
-            st0 = page.evaluate("() => window.__geoDebug.getState()")
+            st0 = page.evaluate("() => window.__studio.getState()")
             check("沙盒工程加载为纯净通用开局", st0["name"] == project and st0["has_climate"] is False
                   and st0["gross_extension"] is False, {"name": st0["name"], "has_climate": st0["has_climate"]})
 
@@ -290,7 +290,7 @@ def run(args):
                 return page.locator("#map").bounding_box()
 
             def page_pt(lon, lat):
-                p = js("([lon, lat]) => window.__geoDebug.screenOfLonLat(lon, lat)", [lon, lat])
+                p = js("([lon, lat]) => window.__studio.screenOfLonLat(lon, lat)", [lon, lat])
                 b = canvas_box()
                 return b["x"] + p["x"], b["y"] + p["y"], p["x"], p["y"]
 
@@ -298,13 +298,13 @@ def run(args):
                 return js("([x, y]) => { const el = document.elementFromPoint(x, y); return !!el && el.id === 'map'; }", [px, py])
 
             def get_rivers():
-                return js("() => window.__geoDebug.getRivers()")
+                return js("() => window.__studio.getRivers()")
 
             def counts():
-                return js("() => window.__geoDebug.getCounts()")
+                return js("() => window.__studio.getCounts()")
 
             def state():
-                return js("() => window.__geoDebug.getState()")
+                return js("() => window.__studio.getState()")
 
             def server_rivers():
                 return api_get(base, "/api/rivers?project=" + qproj)["features"]
@@ -318,7 +318,7 @@ def run(args):
                 b = canvas_box()
                 sp = []
                 for lon, lat in pts:
-                    p = js("([lon, lat]) => window.__geoDebug.screenOfLonLat(lon, lat)", [lon, lat])
+                    p = js("([lon, lat]) => window.__studio.screenOfLonLat(lon, lat)", [lon, lat])
                     sp.append((b["x"] + p["x"], b["y"] + p["y"]))
                 page.mouse.move(sp[0][0], sp[0][1])
                 page.mouse.down()
@@ -327,6 +327,14 @@ def run(args):
                     page.mouse.move(px, py, steps=steps)
                     time.sleep(0.015)
                 page.mouse.up()
+
+            def hide_ui():
+                page.evaluate("() => window.__studio.setUIHidden(true)")
+                time.sleep(0.03)
+
+            def show_ui():
+                page.evaluate("() => window.__studio.setUIHidden(false)")
+                time.sleep(0.22)
 
             def wait_until(fn, timeout=20.0, interval=0.2):
                 deadline = time.time() + timeout
@@ -345,7 +353,7 @@ def run(args):
             check("图例可折叠以释放画布交互区", js("() => !!document.querySelector('#legend .lgBody.hidden')") is True)
 
             # ---------------- strict three-way mutually exclusive modes ----------------
-            check("初始处于浏览模式", js("() => window.__geoDebug.getApp().mode") == "browse"
+            check("初始处于浏览模式", js("() => window.__studio.getApp().mode") == "browse"
                   and js("() => Array.from(document.querySelectorAll('.mode-btn.active')).length") == 1)
             for mode, panel, click_sel in [
                 ("browse", "panelBrowse", "#modeBrowse"),
@@ -356,7 +364,7 @@ def run(args):
                 time.sleep(0.15)
                 active = js("() => Array.from(document.querySelectorAll('.mode-btn.active')).map(b => b.getAttribute('data-mode'))")
                 visible = js("() => Array.from(document.querySelectorAll('.mode-panel')).filter(p => !p.classList.contains('hidden')).map(p => p.id)")
-                cur = js("() => window.__geoDebug.getApp().mode")
+                cur = js("() => window.__studio.getApp().mode")
                 check("三模式互斥-" + mode,
                       active == [mode] and visible == [panel] and cur == mode,
                       {"active": active, "visible": visible, "mode": cur})
@@ -365,6 +373,7 @@ def run(args):
             page.click("#modeRiver")
             page.click('#riverActions button[data-act="redraw"]')
             time.sleep(0.15)
+            hide_ui()
             bx, by = blank
             cx, cy, sx0, sy0 = page_pt(bx, by)
             check("空白测试点未被覆盖层遮挡", hit_is_canvas(cx, cy), {"x": sx0, "y": sy0})
@@ -377,10 +386,12 @@ def run(args):
                   {"before": c_before["terrainApplyCalls"], "after": c_after["terrainApplyCalls"]})
             check("重画模式点击空白：雕刻笔数=0", st_after["terrain_sculpt_count"] == 0, st_after["terrain_sculpt_count"])
             check("重画模式点击空白：记录空点命中", c_after["lastBlankRiverClickAt"] > 0, c_after["lastBlankRiverClickAt"])
-            check("重画模式点击空白：仍停留河道模式", js("() => window.__geoDebug.getApp().mode") == "river")
+            check("重画模式点击空白：仍停留河道模式", js("() => window.__studio.getApp().mode") == "river")
 
+            show_ui()
             page.click('#riverActions button[data-act="free"]')
             time.sleep(0.15)
+            hide_ui()
             c_before = counts()
             rc_before = len(get_rivers().get("features", []))
             page.mouse.click(cx, cy)
@@ -401,14 +412,16 @@ def run(args):
             drawn = []
             for idx, zone in enumerate(zones):
                 tier, width_pct, wscale = tier_specs[idx]
+                show_ui()
                 page.click('#riverActions button[data-act="free"]')
                 page.click('#tierButtons button[data-tier="%d"]' % tier)
                 set_slider("#riverWidth", width_pct)
                 time.sleep(0.12)
-                ui_ws = js("() => window.__geoDebug.getApp().widthScale")
+                ui_ws = js("() => window.__studio.getApp().widthScale")
                 check("宽度倍率 UI 同步-tier%d" % tier, abs(ui_ws - wscale) < 1e-6, ui_ws)
 
                 pts = zone["pts"]
+                hide_ui()
                 obstructed = []
                 for (lon, lat) in pts:
                     qx, qy, sx2, sy2 = page_pt(lon, lat)
@@ -421,7 +434,7 @@ def run(args):
                 prev_ids = set((f.get("properties") or {}).get("river_id") for f in prev.get("features", []))
                 drag_points(pts, steps=8)
                 page.wait_for_function(
-                    "(n) => (window.__geoDebug.getRivers().features || []).length === n",
+                    "(n) => (window.__studio.getRivers().features || []).length === n",
                     arg=prev_count + 1, timeout=15000)
                 time.sleep(0.15)
                 rr = get_rivers()
@@ -449,6 +462,7 @@ def run(args):
             check("河网列表计数徽标与工程河数一致", int(badge_text) == len(get_rivers()["features"]), badge_text)
 
             # ---------------- redraw: replace geometry, keep id/name/tier ----------------
+            show_ui()
             page.click('#riverActions button[data-act="redraw"]')
             set_slider("#riverWidth", 240)
             time.sleep(0.12)
@@ -468,6 +482,7 @@ def run(args):
 
             count_before_redraw = len(get_rivers()["features"])
             start_x, start_y, _, _ = page_pt(old_mid[0], old_mid[1])
+            hide_ui()
             check("重画起点无遮挡", hit_is_canvas(start_x, start_y))
             c_before = counts()
             page.mouse.move(start_x, start_y)
@@ -478,7 +493,7 @@ def run(args):
                 page.mouse.move(qx, qy, steps=8)
                 time.sleep(0.015)
             page.mouse.up()
-            page.wait_for_function("() => window.__geoDebug.getCounts().riverRedrawCalls >= 1", timeout=15000)
+            page.wait_for_function("() => window.__studio.getCounts().riverRedrawCalls >= 1", timeout=15000)
             aftA = wait_until(lambda: next(
                 (f for f in server_rivers() if f["properties"]["river_id"] == riverA["id"]
                  and f["geometry"]["coordinates"] != old_coords), None), timeout=15.0)
@@ -505,6 +520,7 @@ def run(args):
                 drawn[0]["coords"] = new_coords
 
             # ---------------- eraser sweep across river B ----------------
+            show_ui()
             page.click('#riverActions button[data-act="eraser"]')
             set_slider("#eraserSize", 20)
             time.sleep(0.12)
@@ -523,8 +539,9 @@ def run(args):
             before_manual = {f["properties"]["river_id"]: json.dumps(f["geometry"]["coordinates"])
                              for f in server_rivers() if f["properties"]["source_type"] == "manual"}
             c_before = counts()
+            hide_ui()
             drag_points(sweep, steps=6)
-            page.wait_for_function("() => window.__geoDebug.getCounts().riverEraseCalls >= 1", timeout=15000)
+            page.wait_for_function("() => window.__studio.getCounts().riverEraseCalls >= 1", timeout=15000)
             changed = wait_until(lambda: (
                 lambda now: now.get(riverB["id"]) != before_manual.get(riverB["id"]) or riverB["id"] not in now
             )({f["properties"]["river_id"]: json.dumps(f["geometry"]["coordinates"])
@@ -539,9 +556,10 @@ def run(args):
                       for rid in (riverA["id"], drawn[2]["id"])))
 
             # ---------------- node proportional soft drag ----------------
+            show_ui()
             page.check("#showNodes")
             time.sleep(0.1)
-            check("勾选显示节点", js("() => window.__geoDebug.getApp().showNodes") is True)
+            check("勾选显示节点", js("() => window.__studio.getApp().showNodes") is True)
             page.click('#riverActions button[data-act="nodes"]')
             curA = next((f for f in get_rivers()["features"]
                          if f["properties"]["river_id"] == riverA["id"]), None)
@@ -555,6 +573,7 @@ def run(args):
                 tlat = max(-80.0, min(80.0, old_node[1] + 4.0))
                 nx_, ny_, _, _ = page_pt(old_node[0], old_node[1])
                 tx_, ty_, _, _ = page_pt(tlon, tlat)
+                hide_ui()
                 check("节点拖拽起止点无遮挡", hit_is_canvas(nx_, ny_) and hit_is_canvas(tx_, ty_))
                 c_before = counts()
                 page.mouse.move(nx_, ny_)
@@ -563,7 +582,7 @@ def run(args):
                 page.mouse.move(tx_, ty_, steps=6)
                 time.sleep(0.05)
                 page.mouse.up()
-                page.wait_for_function("() => window.__geoDebug.getCounts().riverMoveNodeCalls >= 1", timeout=15000)
+                page.wait_for_function("() => window.__studio.getCounts().riverMoveNodeCalls >= 1", timeout=15000)
                 moved = wait_until(lambda: (
                     lambda f: f is not None and math.hypot(f["geometry"]["coordinates"][idx][0] - tlon,
                                                            f["geometry"]["coordinates"][idx][1] - tlat) < 0.6
@@ -584,6 +603,7 @@ def run(args):
                 check("远离节点保持不动", far_same, {"far_count": len(far_idx)})
 
             # ---------------- clear auto rivers, keep manual ----------------
+            show_ui()
             pre_clear = server_rivers()
             auto_before = [f for f in pre_clear if f["properties"]["source_type"] == "auto_d8"]
             manual_before = [f for f in pre_clear if f["properties"]["source_type"] == "manual"]
@@ -611,18 +631,19 @@ def run(args):
             set_slider("#brushSize", 22)
             time.sleep(0.15)
             check("海岸保护默认开启", js("() => document.getElementById('coastProtect').checked") is True)
-            check("通过滑块切换到抬山笔刷", js("() => window.__geoDebug.getApp().brush") == "raise"
-                  and int(js("() => window.__geoDebug.getApp().brushRadius")) == 22)
+            check("通过滑块切换到抬山笔刷", js("() => window.__studio.getApp().brush") == "raise"
+                  and int(js("() => window.__studio.getApp().brushRadius")) == 22)
             before_st = state()
             pre_ex = api_get(base, "/api/explain?project=%s&lon=%.2f&lat=%.2f" % (qproj, land_lon, land_lat))
             pre_elev = pre_ex.get("elevation_m")
             lx, ly, _, _ = page_pt(land_lon, land_lat)
+            hide_ui()
             check("内陆雕刻点无遮挡", hit_is_canvas(lx, ly))
             c_before = counts()
             page.mouse.click(lx, ly)
-            page.wait_for_function("(n) => window.__geoDebug.getState().terrain_sculpt_count > n",
+            page.wait_for_function("(n) => window.__studio.getState().terrain_sculpt_count > n",
                                    arg=before_st["terrain_sculpt_count"], timeout=15000)
-            page.wait_for_function("(n) => window.__geoDebug.getCounts().terrainApplyCalls > n",
+            page.wait_for_function("(n) => window.__studio.getCounts().terrainApplyCalls > n",
                                    arg=c_before["terrainApplyCalls"], timeout=15000)
             time.sleep(0.45)
             after_st = state()
@@ -637,7 +658,7 @@ def run(args):
                   {"before_m": pre_elev, "after_m": post_elev})
             page.keyboard.press("Control+z")
             page.wait_for_function(
-                "(args) => { const s = window.__geoDebug.getState(); return s.terrain_sculpt_count === args.n && s.checksum === args.c; }",
+                "(args) => { const s = window.__studio.getState(); return s.terrain_sculpt_count === args.n && s.checksum === args.c; }",
                 arg={"n": before_st["terrain_sculpt_count"], "c": init_checksum}, timeout=15000)
             restored = state()
             check("Ctrl+Z 撤销：雕刻笔数归 0 且 DEM checksum 恢复",
@@ -645,6 +666,7 @@ def run(args):
                   {"sculpt": restored["terrain_sculpt_count"], "checksum": restored["checksum"]})
 
             # ---------------- manual climate override ----------------
+            show_ui()
             page.fill("#ovLon", "%.2f" % land_lon)
             page.fill("#ovLat", "%.2f" % land_lat)
             page.fill("#ovRadius", "10")
@@ -655,7 +677,7 @@ def run(args):
             page.fill("#ovLabel", "E2E龙脊暖谷")
             page.click("#btnAddOverride")
             page.wait_for_function(
-                "() => ((window.__geoDebug.getState().overrides || {}).overrides || []).length >= 1",
+                "() => ((window.__studio.getState().overrides || {}).overrides || []).length >= 1",
                 timeout=15000)
             time.sleep(0.2)
             ovs = state()["overrides"]["overrides"]
@@ -677,10 +699,10 @@ def run(args):
                 saw_progress = False
             check("重算进度浮层出现", saw_progress)
             page.wait_for_function(
-                "(v) => { const s = window.__geoDebug.getState(); return s && s.has_climate && s.climate_version > v && document.getElementById('progressOverlay').classList.contains('hidden'); }",
+                "(v) => { const s = window.__studio.getState(); return s && s.has_climate && s.climate_version > v && document.getElementById('progressOverlay').classList.contains('hidden'); }",
                 arg=pre_ver, timeout=240000)
             page.wait_for_function(
-                "() => { const A = window.__geoDebug.getApp(); return A.layer === 'climate' && A.showOcean === true && ((A.streamlines && A.streamlines.features) || []).length > 0 && document.getElementById('showOceanPill').checked === true; }",
+                "() => { const A = window.__studio.getApp(); return A.layer === 'climate' && A.showOcean === true && ((A.streamlines && A.streamlines.features) || []).length > 0 && document.getElementById('showOceanPill').checked === true; }",
                 timeout=30000)
             time.sleep(0.5)
             st_cl = state()
@@ -691,7 +713,7 @@ def run(args):
             ovs_after = st_cl["overrides"]["overrides"]
             check("重读 climate_output 后 climate_overrides.json 覆写不丢失",
                   len(ovs_after) >= 1 and any(o.get("label") == "E2E龙脊暖谷" for o in ovs_after), ovs_after)
-            app_now = js("() => { const A = window.__geoDebug.getApp(); return {layer: A.layer, showOcean: A.showOcean, sl: (A.streamlines.features || []).length}; }")
+            app_now = js("() => { const A = window.__studio.getApp(); return {layer: A.layer, showOcean: A.showOcean, sl: (A.streamlines.features || []).length}; }")
             check("重算后自动切到柯本气候层 + 零上陆流线",
                   app_now["layer"] == "climate" and app_now["showOcean"] is True and app_now["sl"] > 0, app_now)
             check("洋流复选框与内部状态同步", js("() => document.getElementById('showOceanPill').checked") is True)
@@ -723,7 +745,7 @@ def run(args):
                   ex.get("explain_source"))
             check("explain 叠加手动覆写标签", "E2E龙脊暖谷" in str(ex.get("override_note") or ""),
                   ex.get("override_note"))
-            hov = js("([lon, lat]) => window.__geoDebug.setHoverForTest(lon, lat)", [land_lon, land_lat])
+            hov = js("([lon, lat]) => window.__studio.setHoverForTest(lon, lat)", [land_lon, land_lat])
             time.sleep(0.35)
             tip_visible = js("() => getComputedStyle(document.getElementById('hoverTip')).display !== 'none'")
             tip_text = page.locator("#hoverTip").inner_text()
@@ -736,7 +758,7 @@ def run(args):
             check("右侧探查卡显示覆写标签与土壤湿度",
                   ("手动覆写" in probe_text) and ("E2E龙脊暖谷" in probe_text) and ("土壤湿度" in probe_text),
                   probe_text[:260])
-            hd = js("() => { const A = window.__geoDebug.getApp(); return (A.hover && A.hover.data) ? {source: A.hover.data.explain_source, name: A.hover.data.climate_name, soil: A.hover.data.soil_moisture, note: A.hover.data.override_note} : null; }")
+            hd = js("() => { const A = window.__studio.getApp(); return (A.hover && A.hover.data) ? {source: A.hover.data.explain_source, name: A.hover.data.climate_name, soil: A.hover.data.soil_moisture, note: A.hover.data.override_note} : null; }")
             check("悬停数据含覆写叠加后的土壤湿度",
                   bool(hd) and hd["source"] == "uuz-explain" and hd["name"] == ex["climate_name"]
                   and hd["soil"] is not None and "E2E龙脊暖谷" in str(hd["note"] or ""), hd)
@@ -750,7 +772,7 @@ def run(args):
                 "() => { const b = document.getElementById('btnRegenAll'); return b && !b.disabled && b.textContent.indexOf('全部重生成') >= 0; }",
                 timeout=150000)
             page.wait_for_function(
-                "() => { const g = window.__geoDebug.getState().gallery || []; return g.length === 4 && g.every(x => x.exists && x.url); }",
+                "() => { const g = window.__studio.getState().gallery || []; return g.length === 4 && g.every(x => x.exists && x.url); }",
                 timeout=60000)
             page.wait_for_function(
                 "() => { const imgs = Array.from(document.querySelectorAll('#modalGallery img')); return imgs.length === 4 && imgs.every(i => i.complete && i.naturalWidth > 0); }",
@@ -763,7 +785,7 @@ def run(args):
             # ---------------- Terray ortho PNG ingest & layer switch ----------------
             page.set_input_files("#terrayPng", args.terray_png)
             page.click("#btnTerrayIngest")
-            page.wait_for_function("() => window.__geoDebug.getState().has_terray_ortho === true", timeout=60000)
+            page.wait_for_function("() => window.__studio.getState().has_terray_ortho === true", timeout=60000)
             page.wait_for_function(
                 "() => document.getElementById('terrayIngestInfo').textContent.indexOf('已回烘') >= 0",
                 timeout=15000)
@@ -772,12 +794,12 @@ def run(args):
                   ter.get("width") == 64 and ter.get("height") == 36 and int(ter.get("tile_count", 0)) > 0, ter)
             check("Terray 回烘信息 UI 更新", "已回烘" in page.locator("#terrayIngestInfo").inner_text(),
                   page.locator("#terrayIngestInfo").inner_text())
-            js("() => window.__geoDebug.closeModals()")
+            js("() => window.__studio.closeModals()")
             time.sleep(0.25)
             page.click("#modeBrowse")
             page.click('#layerPill button[data-view="terray"]')
             time.sleep(0.25)
-            check("可切换到 Terray 正射图层", js("() => window.__geoDebug.getApp().layer") == "terray")
+            check("可切换到 Terray 正射图层", js("() => window.__studio.getApp().layer") == "terray")
             tile_bytes = api_bytes(base, "/api/tile?project=%s&kind=terray&z=0&x=0&y=0" % qproj)
             check("Terray 瓦片接口返回 PNG", tile_bytes[:8] == b"\x89PNG\r\n\x1a\n", len(tile_bytes))
             page.click('#layerPill button[data-view="climate"]')
@@ -789,6 +811,56 @@ def run(args):
                 "() => document.getElementById('toast').textContent.indexOf('已保存') >= 0", timeout=15000)
             check("保存按钮完成 Contract 打包", "已保存" in page.locator("#toast").inner_text())
             time.sleep(0.7)
+
+            # ---------------- P0: switching project preserves current style ----------------
+            page.click('#layerPill button[data-view="hypso"]')
+            page.wait_for_function(
+                "() => { const A = window.__studio.getApp(); return A.layer === 'webgl' && Number(A.webglParams.styleMode) === 1 && window.__studio.getViewKey() === 'hypso'; }",
+                timeout=15000)
+            page.select_option("#projectSelect", "terra_nova")
+            page.wait_for_function(
+                "(n) => window.__studio.getState() && window.__studio.getState().name === n",
+                arg="terra_nova", timeout=30000)
+            kept = js("() => { const A = window.__studio.getApp(); return {layer: A.layer, styleMode: Number(A.webglParams.styleMode), viewKey: window.__studio.getViewKey(), realtimeOn: !!A.realtimeOn}; }")
+            check("切换工程保留当前风格（WebGL2 分层设色）",
+                  kept["layer"] == "webgl" and kept["styleMode"] == 1 and kept["viewKey"] == "hypso",
+                  kept)
+
+            # ---------------- P0: no-WebGL2 silent fallback to baked tiles ----------------
+            nw_ctx = browser.new_context(viewport={"width": 1280, "height": 720}, device_scale_factor=1)
+            nw_ctx.add_init_script("""
+              (() => {
+                const orig = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function(type) {
+                  if (String(type || '').toLowerCase().indexOf('webgl') === 0) return null;
+                  return orig.apply(this, arguments);
+                };
+              })();
+            """)
+            nw_page = nw_ctx.new_page()
+            nw_page.set_default_timeout(15000)
+            nw_page.on("console", lambda m: ERRORS.append("no-webgl console." + m.type + ": " + m.text)
+                       if m.type == "error" else None)
+            nw_page.on("pageerror", lambda e: ERRORS.append("no-webgl pageerror: " + str(e)))
+            nw_page.goto(base + "/", wait_until="load", timeout=60000)
+            nw_page.wait_for_function("() => window.__studio && window.__studio.getState()", timeout=30000)
+            nw_page.wait_for_function("() => window.__studio.getView().fitted === true", timeout=15000)
+            nw0 = nw_page.evaluate("() => ({ supp: !!(window.WebGLTerrain && WebGLTerrain.isSupported()), layer: window.__studio.getApp().layer, realtimeOn: !!window.__studio.getApp().realtimeOn, status: document.getElementById('webglStatus').textContent })")
+            check("无 WebGL2：首屏静默回退烘焙瓦片",
+                  nw0["supp"] is False and nw0["layer"] == "terrain" and nw0["realtimeOn"] is False
+                  and "静默回退" in nw0["status"], nw0)
+            nw_page.click('#layerPill button[data-view="hypso"]')
+            time.sleep(0.25)
+            nw1 = nw_page.evaluate("() => ({ layer: window.__studio.getApp().layer, vk: window.__studio.getViewKey(), active: document.getElementById('mapPanel').classList.contains('webgl-active') })")
+            check("无 WebGL2：点击分层设色静默回退烘焙层级",
+                  nw1["layer"] == "terrain" and nw1["vk"] == "hypso" and nw1["active"] is False, nw1)
+            nw_page.click('#layerPill button[data-view="clay"]')
+            time.sleep(0.25)
+            nw2 = nw_page.evaluate("() => ({ layer: window.__studio.getApp().layer, vk: window.__studio.getViewKey(), active: document.getElementById('mapPanel').classList.contains('webgl-active') })")
+            check("无 WebGL2：点击白模雕山回退烘焙 clay 层",
+                  nw2["layer"] == "clay" and nw2["vk"] == "clay" and nw2["active"] is False, nw2)
+            nw_ctx.close()
+
             report["gallery_sizes"] = [[x["w"], x["h"]] for x in gimgs]
             report["counts"] = counts()
             report["state_summary"] = {

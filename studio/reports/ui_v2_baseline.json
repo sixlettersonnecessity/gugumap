@@ -1,0 +1,407 @@
+{
+  "schema": "xuzhi-ui-v2-baseline-1.0",
+  "captured_at": "2027-01-02T11:21:50+0800",
+  "task": "XUZHI-UI-V2-001 v1.1 / Step 0 pre-P0 baseline",
+  "repo_branch": "feat/studio-webgl2-relief-human",
+  "repo_commit": "97a67fb",
+  "environment": {
+    "base_url": "http://127.0.0.1:8765",
+    "browser": "Edge msedge.exe",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "device_scale_factor": 1,
+    "project": "gross_world",
+    "grid": [
+      4096,
+      1792
+    ],
+    "webgl_hd": "height_hd_16k.png (16384x7168)",
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "webgl": {
+      "ready": true,
+      "fps": 175.1,
+      "frames": 575,
+      "texture_width": 16384,
+      "texture_height": 7168,
+      "height_hd_in_use": true,
+      "height_hd_level": "16k",
+      "height_hd_available": true,
+      "style_mode": 0
+    }
+  },
+  "probe_fields": {
+    "gross_world": {
+      "keys": [
+        "lon",
+        "lat",
+        "pixel",
+        "elevation_m",
+        "is_land",
+        "surface",
+        "explain_source",
+        "uuz_explanation",
+        "soil_moisture",
+        "soil_note",
+        "climate_code",
+        "climate_name",
+        "climate_color",
+        "annual_temp_c",
+        "annual_precip_mm",
+        "coldest_month_c",
+        "hottest_month_c",
+        "winter_wind",
+        "summer_wind",
+        "ocean_distance_note",
+        "rain_shadow",
+        "override_note",
+        "uuz_temps",
+        "uuz_precip",
+        "explanation"
+      ],
+      "fields": {
+        "lon": {
+          "type": "float",
+          "sample": -25.3
+        },
+        "lat": {
+          "type": "float",
+          "sample": -18.4
+        },
+        "pixel": {
+          "type": "list",
+          "length": 2,
+          "sample": [
+            1760,
+            1079
+          ]
+        },
+        "elevation_m": {
+          "type": "float",
+          "sample": 507.9
+        },
+        "is_land": {
+          "type": "bool",
+          "sample": true
+        },
+        "surface": {
+          "type": "str",
+          "sample": "陆地"
+        },
+        "explain_source": {
+          "type": "str",
+          "sample": "local-fallback"
+        },
+        "uuz_explanation": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "soil_moisture": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "soil_note": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "climate_code": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "climate_name": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "climate_color": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "annual_temp_c": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "annual_precip_mm": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "coldest_month_c": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "hottest_month_c": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "winter_wind": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "summer_wind": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "ocean_distance_note": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "rain_shadow": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "override_note": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "uuz_temps": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "uuz_precip": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "explanation": {
+          "type": "str",
+          "sample": "海拔 508 m 的陆地格；年均温 None°C、年降水 None mm，按 Peel 30 类判定为 — 。"
+        }
+      },
+      "monthly_arrays": []
+    },
+    "terra_nova": {
+      "keys": [
+        "lon",
+        "lat",
+        "pixel",
+        "elevation_m",
+        "is_land",
+        "surface",
+        "explain_source",
+        "uuz_explanation",
+        "soil_moisture",
+        "soil_note",
+        "climate_code",
+        "climate_name",
+        "climate_color",
+        "annual_temp_c",
+        "annual_precip_mm",
+        "coldest_month_c",
+        "hottest_month_c",
+        "winter_wind",
+        "summer_wind",
+        "ocean_distance_note",
+        "rain_shadow",
+        "override_note",
+        "uuz_temps",
+        "uuz_precip",
+        "river_influence",
+        "explanation"
+      ],
+      "fields": {
+        "lon": {
+          "type": "float",
+          "sample": 10.0
+        },
+        "lat": {
+          "type": "float",
+          "sample": 20.0
+        },
+        "pixel": {
+          "type": "list",
+          "length": 2,
+          "sample": [
+            540,
+            217
+          ]
+        },
+        "elevation_m": {
+          "type": "float",
+          "sample": 3509.9
+        },
+        "is_land": {
+          "type": "bool",
+          "sample": true
+        },
+        "surface": {
+          "type": "str",
+          "sample": "陆地"
+        },
+        "explain_source": {
+          "type": "str",
+          "sample": "local-fallback"
+        },
+        "uuz_explanation": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "soil_moisture": {
+          "type": "float",
+          "sample": 0.246
+        },
+        "soil_note": {
+          "type": "str",
+          "sample": "远离河网，土壤湿度主要受降水控制"
+        },
+        "climate_code": {
+          "type": "str",
+          "sample": "ET"
+        },
+        "climate_name": {
+          "type": "str",
+          "sample": "苔原气候"
+        },
+        "climate_color": {
+          "type": "str",
+          "sample": "#9e9e9e"
+        },
+        "annual_temp_c": {
+          "type": "float",
+          "sample": 0.72
+        },
+        "annual_precip_mm": {
+          "type": "float",
+          "sample": 767.4
+        },
+        "coldest_month_c": {
+          "type": "float",
+          "sample": -5.95
+        },
+        "hottest_month_c": {
+          "type": "float",
+          "sample": 7.06
+        },
+        "winter_wind": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "summer_wind": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "ocean_distance_note": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "rain_shadow": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "override_note": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "uuz_temps": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "uuz_precip": {
+          "type": "NoneType",
+          "sample": null
+        },
+        "river_influence": {
+          "type": "bool",
+          "sample": false
+        },
+        "explanation": {
+          "type": "str",
+          "sample": "海拔 3510 m 的陆地格；年均温 0.72°C、年降水 767.4 mm，按 Peel 30 类判定为 ET 苔原气候。 土壤湿度 0.25（远离河网，土壤湿度主要受降水控制）。"
+        }
+      },
+      "monthly_arrays": []
+    },
+    "has_12_month_temp_precip_arrays": false,
+    "notes": "probe returns annual/coldest/hottest summaries only; uuz_temps/uuz_precip are null; no 12-month temperature/precip arrays present on either project."
+  },
+  "data_testid": {
+    "existing_in_web": [],
+    "note": "Pre-P0 web/ has zero data-testid attributes; selectors are id/class based. P0 adds semantic data-testid mapping (ids may be restructured).",
+    "planned_semantic_testid": {
+      "topbar": "topbar",
+      "projectMenuButton": "project-menu-button",
+      "projectSelect": "project-select",
+      "saveState": "save-state",
+      "btnNew": "btn-new-project",
+      "btnImportDem": "btn-import-dem",
+      "btnImportAzgaar": "btn-import-azgaar",
+      "btnSave": "btn-save",
+      "btnExportProj": "btn-export-project",
+      "btnTerrayExport": "btn-terray-export",
+      "btnGallery": "btn-gallery",
+      "btnRecompute": "btn-recompute",
+      "btnSettings": "btn-settings-diag",
+      "settingsDrawer": "settings-drawer",
+      "settingsPane": "settings-pane",
+      "diagnosticsPane": "diagnostics-pane",
+      "mapPanel": "map-panel",
+      "map": "map",
+      "glTerrain": "gl-terrain",
+      "overlay2d": "overlay-2d",
+      "layerPill": "view-pill",
+      "viewButtons": "view-button-{view}",
+      "showOceanPill": "toggle-ocean",
+      "showHumanPill": "toggle-human",
+      "showGraticulePill": "toggle-graticule",
+      "modeButtons": "mode-{browse|terrain|river}",
+      "leftBar": "left-dock",
+      "rightBar": "right-dock",
+      "probeCard": "probe-card",
+      "engineCard": "diagnostics-card",
+      "frostedToggle": "toggle-frosted",
+      "planetParamSlider": "planet-param-{key}"
+    }
+  },
+  "idle": {
+    "duration_s": 5.001,
+    "raf_callbacks_executed": 865,
+    "raf_callbacks_scheduled": 865,
+    "raf_callbacks_per_sec": 172.99,
+    "gl_frames_drawn": 899,
+    "gl_frames_per_sec": 179.77,
+    "reported_fps_after_idle": 171.3,
+    "perf_metrics_delta": {
+      "TaskDuration_s": 0.3905,
+      "ScriptDuration_s": 0.0712,
+      "LayoutDuration_s": 0.0103,
+      "RecalcStyleDuration_s": 0.001,
+      "JSHeapUsedSize": 4162212
+    },
+    "cdp_process_cpuTime_delta": {
+      "GPU:32244": 3.3374,
+      "browser:6836": 0.0198,
+      "entity_extraction_service.mojom.Extractor:20484": 0.0,
+      "network.mojom.NetworkService:19188": 0.0082,
+      "renderer:16924": 0.0001,
+      "renderer:6340": 0.9599,
+      "storage.mojom.StorageService:7060": 0.0001
+    },
+    "gpu_process_cpuTime_delta_s": 3.3374,
+    "renderer_process_cpuTime_delta_s": 0.96,
+    "note": "CPU times from browser-target CDP SystemInfo.getProcessInfo cpuTime (seconds) over the 5s idle window; GPU process delta approximates GPU/compositor CPU-side load. Main-thread CPU from Performance.getMetrics TaskDuration/ScriptDuration.",
+    "browser_process_cpuTime_delta_s": 0.0198
+  },
+  "pan": {
+    "samples": 386,
+    "p50_ms": 5.9,
+    "p95_ms": 8.3,
+    "p99_ms": 8.6,
+    "max_ms": 11.0,
+    "mean_ms": 5.774,
+    "fps_from_mean": 173.18,
+    "gl_frames_drawn": 388,
+    "moves_sent": 75,
+    "duration_s": 2.23
+  },
+  "zoom": {
+    "samples": 370,
+    "p50_ms": 5.9,
+    "p95_ms": 9.3,
+    "p99_ms": 14.1,
+    "max_ms": 30.1,
+    "mean_ms": 5.964,
+    "fps_from_mean": 167.66,
+    "gl_frames_drawn": 371,
+    "wheel_events": 63,
+    "duration_s": 2.209
+  },
+  "console_errors": []
+}

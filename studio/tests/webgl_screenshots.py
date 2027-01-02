@@ -121,12 +121,12 @@ def _open_webgl_page(p, edge, base_url, viewport, dpr=1, extra_args=None):
     bag = {"external_requests": [], "pageerrors": [], "console_errors": [], "failed_requests": []}
     _track(page, base_url, bag)
     page.goto(base_url.rstrip("/") + "/", wait_until="networkidle", timeout=120000)
-    page.wait_for_function("() => window.__geoDebug && window.__geoDebug.getState()", timeout=90000)
-    page.evaluate("() => window.__geoDebug.setLayer('webgl')")
+    page.wait_for_function("() => window.__studio && window.__studio.getState()", timeout=90000)
+    page.evaluate("() => window.__studio.setLayer('webgl')")
     page.wait_for_function(
-        "() => { const g = window.__geoDebug.getWebgl(); return g && (g.ready || g.error); }",
+        "() => { const g = window.__studio.getWebgl(); return g && (g.ready || g.error); }",
         timeout=180000)
-    info = page.evaluate("() => ({ webgl: window.__geoDebug.getWebgl(), state: window.__geoDebug.getState() })")
+    info = page.evaluate("() => ({ webgl: window.__studio.getWebgl(), state: window.__studio.getState() })")
     if not info["webgl"].get("ready"):
         raise RuntimeError("WebGL renderer not ready: %r" % (info["webgl"],))
     return browser, page, bag, info
@@ -146,35 +146,35 @@ def _capture_hardware(p, edge, base_url, out_dir):
 
         # make sure default controls start from a clean, known state
         page.evaluate(
-            "() => window.__geoDebug.setWebglParams({sunAzimuth: 205, sunElev: 38, relief: 1.4, tileDensity: 1.0})")
+            "() => window.__studio.setWebglParams({sunAzimuth: 205, sunElev: 38, relief: 1.4, tileDensity: 1.0})")
         time.sleep(1.2)
         results = {}
         results["overview"] = _shot(page, out_dir / "webgl_01_overview.png")
         results["overview_canvas"] = _canvas_stats(page)
-        results["overview_webgl"] = page.evaluate("() => window.__geoDebug.getWebgl()")
+        results["overview_webgl"] = page.evaluate("() => window.__studio.getWebgl()")
 
         # hide the floating legend so the extreme-zoom views keep the full field visible
         page.evaluate("() => { const el = document.getElementById('legend'); if (el) el.style.display = 'none'; }")
 
         # ---- 12x river / forest / snow-mountain junction ----
-        page.evaluate("([lo, la]) => window.__geoDebug.zoomTo(12, lo, la)", list(VIEW_12X))
-        page.evaluate("() => window.__geoDebug.setWebglParams({sunAzimuth: 205, sunElev: 38, relief: 1.4, tileDensity: 1.0})")
+        page.evaluate("([lo, la]) => window.__studio.zoomTo(12, lo, la)", list(VIEW_12X))
+        page.evaluate("() => window.__studio.setWebglParams({sunAzimuth: 205, sunElev: 38, relief: 1.4, tileDensity: 1.0})")
         time.sleep(1.0)
         results["zoom_12x"] = _shot(page, out_dir / "webgl_02_zoom_12x.png")
         results["zoom_12x_canvas"] = _canvas_stats(page)
-        results["zoom_12x_view"] = page.evaluate("() => window.__geoDebug.getWebgl()")
+        results["zoom_12x_view"] = page.evaluate("() => window.__studio.getWebgl()")
 
         # ---- 30x snow peak ridge (core deliverable) ----
-        page.evaluate("([lo, la]) => window.__geoDebug.zoomTo(30, lo, la)", list(VIEW_30X))
+        page.evaluate("([lo, la]) => window.__studio.zoomTo(30, lo, la)", list(VIEW_30X))
         time.sleep(1.0)
         results["zoom_30x"] = _shot(page, out_dir / "webgl_03_extreme_30x_snow_rock.png")
         results["zoom_30x_canvas"] = _canvas_stats(page)
-        results["zoom_30x_view"] = page.evaluate("() => window.__geoDebug.getWebgl()")
+        results["zoom_30x_view"] = page.evaluate("() => window.__studio.getWebgl()")
 
         # ---- sun angle comparison: same view, 15 deg dawn vs 50 deg noon ----
-        page.evaluate("([lo, la]) => window.__geoDebug.zoomTo(12, lo, la)", list(VIEW_SUN))
+        page.evaluate("([lo, la]) => window.__studio.zoomTo(12, lo, la)", list(VIEW_SUN))
         page.evaluate(
-            "([az]) => window.__geoDebug.setWebglParams({sunAzimuth: az, sunElev: 15, relief: 1.4, tileDensity: 1.0})",
+            "([az]) => window.__studio.setWebglParams({sunAzimuth: az, sunElev: 15, relief: 1.4, tileDensity: 1.0})",
             [SUN_AZIMUTH])
         time.sleep(1.0)
         low_fps = _measure_fps(page, 800)
@@ -183,7 +183,7 @@ def _capture_hardware(p, edge, base_url, out_dir):
         page.screenshot(path=str(low_png))
 
         page.evaluate(
-            "([az]) => window.__geoDebug.setWebglParams({sunAzimuth: az, sunElev: 50, relief: 1.4, tileDensity: 1.0})",
+            "([az]) => window.__studio.setWebglParams({sunAzimuth: az, sunElev: 50, relief: 1.4, tileDensity: 1.0})",
             [SUN_AZIMUTH])
         time.sleep(1.0)
         high_fps = _measure_fps(page, 800)
@@ -285,7 +285,7 @@ def _capture_swiftshader(p, edge, base_url, out_dir):
                     "--ignore-gpu-blocklist"])
     try:
         time.sleep(2.5)
-        wg = page.evaluate("() => window.__geoDebug.getWebgl()")
+        wg = page.evaluate("() => window.__studio.getWebgl()")
         renderer = str(wg.get("renderer") or "")
         if "SwiftShader" not in renderer:
             raise RuntimeError("SwiftShader was not active: %r" % renderer)

@@ -17,6 +17,17 @@
     viewKey: 'sat',
     realtimeOn: true,
     booted: false,
+    dirty: false,
+    savedAt: null,
+    uiHidden: false,
+    frosted: false,
+    frostedWarned: false,
+    frostedMonitor: null,
+    settingsOpen: false,
+    leftDockCollapsed: false,
+    rightDockCollapsed: false,
+    rightDockBeforeSettings: null,
+    dockNarrow: null,
     brush: 'raise',
     brushRadius: 36,
     brushStrength: 0.55,
@@ -47,6 +58,10 @@
     webglParams: { sunAzimuth: 315, sunElev: 20, relief: 1.4, tileDensity: 1.0, shadowStrength: 1.0, macroContrast: 1.0, humanOverlay: 0, styleMode: 0 },
     glCtrl: null,
     webglRaf: 0,
+    interactLoopActive: false,
+    interactLoopRaf: 0,
+    lastInteractDraws: 0,
+    lastGestureAt: 0,
     webglStatusAt: 0,
     hoverTimer: null,
     legendCollapsed: false,
@@ -62,7 +77,10 @@
       riverMoveNodeCalls: 0,
       explainCalls: 0,
       lastBlankRiverClickAt: 0,
-      lastMode: 'browse'
+      lastMode: 'browse',
+      overlayRenders: 0,
+      webglDraws: 0,
+      interactDraws: 0
     }
   };
 
@@ -86,6 +104,245 @@
     t.classList.add('show');
     clearTimeout(App.toastTimer);
     App.toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
+  }
+  function fmtSavedTime(ms) {
+    if (!ms) return '尚未保存';
+    var d = new Date(Number(ms));
+    if (!isFinite(d.getTime())) return '尚未保存';
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return '已保存 ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function updateSavePill() {
+    var btn = $('btnSave');
+    if (!btn) return;
+    btn.classList.toggle('dirty', !!App.dirty);
+    var txt = $('saveStateText');
+    if (txt) txt.textContent = App.dirty ? '● 未保存修改' : fmtSavedTime(App.savedAt);
+    btn.title = App.dirty
+      ? '有未保存修改 · 点击保存并打包 Contract v1.0 (Ctrl+S)'
+      : fmtSavedTime(App.savedAt) + ' · 点击保存并打包 Contract v1.0 (Ctrl+S)';
+  }
+  function markDirty() {
+    if (!App.state) return;
+    App.dirty = true;
+    updateSavePill();
+  }
+  function markSaved(savedAtMs) {
+    App.dirty = false;
+    if (savedAtMs) App.savedAt = Number(savedAtMs);
+    updateSavePill();
+  }
+  function syncSavedFromState(st) {
+    if (st && st.saved_at_ms) App.savedAt = Number(st.saved_at_ms);
+    updateSavePill();
+  }
+  function confirmDiscard(actionLabel) {
+    if (!App.dirty) return true;
+    var msg = '当前工程有未保存修改。继续' + actionLabel + '将丢失未保存修改，确定继续吗？';
+    try { return window.confirm(msg); } catch (e) { return false; }
+  }
+  function updateBrightnessClass() {
+    var vk = currentViewKey();
+    var styleView = (App.layer === 'webgl' || vk === 'sat' || vk === 'hypso' || vk === 'clay');
+    var bright = styleView || App.layer === 'terray' || vk === 'climate';
+    document.body.classList.toggle('bright-basemap', !!bright);
+  }
+  function closeProjectMenu() {
+    var m = $('projectMenu');
+    if (m) m.classList.remove('open');
+    var b = $('btnProjectMenu');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  function toggleProjectMenu() {
+    var m = $('projectMenu');
+    if (!m) return;
+    var open = !m.classList.contains('open');
+    m.classList.toggle('open', open);
+    var b = $('btnProjectMenu');
+    if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function isNarrowViewport() { return window.innerWidth < 1440; }
+  function updateDockOffsets() {
+    var lw = Math.min(288, Math.max(240, Math.round(window.innerWidth * 0.21)));
+    var rw = Math.min(320, Math.max(260, Math.round(window.innerWidth * 0.23)));
+    var leftOff = App.leftDockCollapsed ? 88 : (lw + 20);
+    var rightOff = App.rightDockCollapsed ? 96 : (rw + 20);
+    document.documentElement.style.setProperty('--left-dock-offset', leftOff + 'px');
+    document.documentElement.style.setProperty('--right-dock-offset', rightOff + 'px');
+  }
+  function setDockCollapsed(side, collapsed) {
+    var el = $(side === 'left' ? 'leftBar' : 'rightBar');
+    if (!el) return;
+    var c = !!collapsed;
+    el.classList.toggle('collapsed', c);
+    if (side === 'left') App.leftDockCollapsed = c; else App.rightDockCollapsed = c;
+    var tab = $(side === 'left' ? 'leftDockTab' : 'rightDockTab');
+    if (tab) {
+      if (side === 'left') tab.textContent = c ? '▸ 工具' : '◂ 工具';
+      else tab.textContent = c ? '◂ 探查' : '探查 ▸';
+      tab.title = c
+        ? '展开' + (side === 'left' ? '工具面板' : '探查与覆写面板')
+        : '收起' + (side === 'left' ? '工具面板' : '探查与覆写面板');
+    }
+    updateDockOffsets();
+  }
+  function applyResponsiveDocks() {
+    var narrow = isNarrowViewport();
+    if (App.dockNarrow !== narrow) {
+      App.dockNarrow = narrow;
+      if (narrow) {
+        setDockCollapsed('left', true);
+        setDockCollapsed('right', true);
+      } else {
+        setDockCollapsed('left', false);
+        setDockCollapsed('right', App.settingsOpen ? true : false);
+      }
+    }
+    updateDockOffsets();
+  }
+  function toggleDock(side) {
+    var collapsed = side === 'left' ? App.leftDockCollapsed : App.rightDockCollapsed;
+    if (collapsed) {
+      if (isNarrowViewport()) {
+        setDockCollapsed(side === 'left' ? 'right' : 'left', true);
+        if (App.settingsOpen) closeSettings();
+      }
+      setDockCollapsed(side, false);
+    } else {
+      setDockCollapsed(side, true);
+    }
+  }
+  function updateFrostedUI() {
+    document.body.classList.toggle('frosted', !!App.frosted);
+    var cb = $('frostedToggle');
+    if (cb) cb.checked = !!App.frosted;
+    var hint = $('frostedHint');
+    if (hint) {
+      hint.textContent = App.frosted
+        ? '毛玻璃已开启；若连续 2 秒低于 40 FPS 将自动降级为实色底（只提示一次）。'
+        : '默认实色底 #141a24：零 backdrop-filter 合成开销。';
+    }
+  }
+  function stopFrostedMonitor() {
+    if (App.frostedMonitor) {
+      clearInterval(App.frostedMonitor);
+      App.frostedMonitor = null;
+    }
+  }
+  function frameCounter() {
+    if (App.glCtrl && App.glCtrl.getInfo) {
+      var info = App.glCtrl.getInfo();
+      if (info && info.frames !== undefined) return Number(info.frames) || 0;
+    }
+    return Number(App.debug.overlayRenders) || 0;
+  }
+  function startFrostedMonitor() {
+    stopFrostedMonitor();
+    var lastFrames = frameCounter();
+    var winStart = performance.now();
+    var winFrames = 0;
+    App.frostedMonitor = setInterval(function () {
+      if (!App.frosted) { stopFrostedMonitor(); return; }
+      var now = performance.now();
+      var frames = frameCounter();
+      var df = Math.max(0, frames - lastFrames);
+      lastFrames = frames;
+      winFrames += df;
+      if (now - winStart >= 2000) {
+        var elapsed = (now - winStart) / 1000;
+        var fps = winFrames / Math.max(0.001, elapsed);
+        var active = winFrames >= 6 || (!!App.drag && winFrames > 0);
+        winFrames = 0;
+        winStart = now;
+        if (active && fps < 40) {
+          App.frosted = false;
+          updateFrostedUI();
+          stopFrostedMonitor();
+          if (!App.frostedWarned) {
+            App.frostedWarned = true;
+            showToast('毛玻璃浮层连续 2 秒低于 40 FPS，已自动降级为实色底（仅提示一次）', true);
+          }
+        }
+      }
+    }, 500);
+  }
+  function setFrosted(on) {
+    App.frosted = !!on;
+    updateFrostedUI();
+    if (App.frosted) startFrostedMonitor(); else stopFrostedMonitor();
+    return App.frosted;
+  }
+  function openSettings() {
+    var d = $('settingsDrawer');
+    if (!d) return;
+    closeProjectMenu();
+    if (isNarrowViewport()) {
+      setDockCollapsed('left', true);
+      setDockCollapsed('right', true);
+    } else {
+      App.rightDockBeforeSettings = App.rightDockCollapsed;
+      setDockCollapsed('right', true);
+    }
+    d.classList.remove('closed');
+    d.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('settings-open');
+    App.settingsOpen = true;
+    if ($('btnSettings')) $('btnSettings').setAttribute('aria-expanded', 'true');
+    updateDockOffsets();
+    requestRender();
+  }
+  function closeSettings() {
+    var d = $('settingsDrawer');
+    if (!d) return;
+    d.classList.add('closed');
+    d.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('settings-open');
+    App.settingsOpen = false;
+    if ($('btnSettings')) $('btnSettings').setAttribute('aria-expanded', 'false');
+    if (!isNarrowViewport() && App.rightDockBeforeSettings === false) setDockCollapsed('right', false);
+    updateDockOffsets();
+  }
+  function toggleSettings() {
+    if (App.settingsOpen) closeSettings(); else openSettings();
+  }
+  function setEngineMode(mode) {
+    if (mode === 'webgl') {
+      if (!webglSupported()) {
+        showToast('当前浏览器不支持 WebGL2，已静默回退烘焙瓦片', true);
+        syncWebglControls();
+        return;
+      }
+      var vk = currentViewKey();
+      if (vk === 'sat' || vk === 'hypso' || vk === 'clay') {
+        if (App.layer === 'webgl') { setRealtimeLighting(true); }
+        else { selectView(vk); }
+      } else {
+        selectView(App.viewKey === 'hypso' || App.viewKey === 'clay' ? App.viewKey : 'sat');
+      }
+    } else {
+      if (App.layer === 'webgl') setRealtimeLighting(false);
+      else syncWebglControls();
+    }
+  }
+  function setUIHidden(hidden) {
+    App.uiHidden = !!hidden;
+    document.body.classList.toggle('ui-hidden', App.uiHidden);
+    if (App.uiHidden) {
+      closeProjectMenu();
+      hideHover();
+    }
+  }
+  function toggleUI() {
+    if (!App.uiHidden) {
+      if (App.drag && (App.drag.type === 'draw' || App.drag.type === 'erase' || App.drag.type === 'node')) {
+        showToast('河道草稿进行中，暂不能隐藏界面（请先松开鼠标完成当前一笔）');
+        return;
+      }
+      setUIHidden(true);
+      showToast('已隐藏悬浮 UI · 按 Tab 恢复');
+    } else {
+      setUIHidden(false);
+    }
   }
   async function api(path, opts) {
     var res = await fetch(path, opts || {});
@@ -611,6 +868,7 @@
     var cs = App.canvasSize;
     ctx.setTransform(cs.dpr, 0, 0, cs.dpr, 0, 0);
     ctx.clearRect(0, 0, cs.w, cs.h);
+    App.debug.overlayRenders = (App.debug.overlayRenders || 0) + 1;
     var panel = $('mapPanel');
     var webglMode = !!(App.layer === 'webgl' && App.glCtrl && webglSupported());
     if (App.layer === 'webgl' && !webglMode) {
@@ -622,12 +880,8 @@
     }
     panel.classList.toggle('webgl-active', webglMode);
     if (!webglMode) {
-      // backdrop for Canvas2D layers
-      var grad = ctx.createRadialGradient(cs.w * 0.5, cs.h * 0.42, 60, cs.w * 0.5, cs.h * 0.42, Math.max(cs.w, cs.h) * 0.72);
-      grad.addColorStop(0, '#182b3f');
-      grad.addColorStop(0.58, '#101d2b');
-      grad.addColorStop(1, '#0a121c');
-      ctx.fillStyle = grad;
+      // zero-compositing solid backdrop matching canvas alpha:false clear colour
+      ctx.fillStyle = '#141a24';
       ctx.fillRect(0, 0, cs.w, cs.h);
     }
     if (!App.state) return;
@@ -640,9 +894,7 @@
     if (layer === 'terray' && !st.has_terray_ortho) layer = 'terrain';
     if (webglMode) {
       App.glCtrl.loadState(st);
-      if (!App.webglRaf) {
-        App.glCtrl.draw({ scale: s, offX: App.view.offX, offY: App.view.offY, worldAspect: aspect }, App.webglParams);
-      }
+      drawWebglOnce();
     } else {
       var z = Math.max(0, Math.min(st.max_zoom, Math.round(Math.log2(Math.max(1, s / 256)))));
       var tileDisp = s / Math.pow(2, z);
@@ -668,9 +920,12 @@
         }
       }
     }
-    // subtle world frame
+    // world frame: subtle inner hairline + deeper outer stroke for bright basemaps
     ctx.save();
-    ctx.strokeStyle = 'rgba(190,205,220,.22)';
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(App.view.offX, App.view.offY, s, worldH);
+    ctx.strokeStyle = 'rgba(205,220,235,.38)';
     ctx.lineWidth = 1;
     ctx.strokeRect(App.view.offX, App.view.offY, s, worldH);
     ctx.restore();
@@ -918,6 +1173,23 @@
     }
     $('engineDiag').innerHTML = diag;
   }
+  function syncPlanetParamLabels() {
+    var els = document.querySelectorAll('#planetParams [data-pp]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.type === 'checkbox') continue;
+      var key = el.getAttribute('data-pp');
+      var out = document.querySelector('#planetParams [data-pp-val="' + key + '"]');
+      if (!out) continue;
+      var v = parseFloat(el.value);
+      if (!isFinite(v)) { out.textContent = '—'; continue; }
+      if (key === 'radius_km' || key === 'sea_level_m') out.textContent = Math.round(v).toLocaleString('en-US');
+      else if (key === 'axial_tilt_deg') out.textContent = v.toFixed(1) + '°';
+      else if (key === 'surface_pressure_atm') out.textContent = v.toFixed(2) + ' atm';
+      else if (key === 'gravity_g') out.textContent = v.toFixed(2) + ' g';
+      else out.textContent = v.toFixed(2) + '×';
+    }
+  }
   function renderPlanetParams() {
     var st = App.state;
     if (!st) return;
@@ -926,10 +1198,15 @@
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       var key = el.getAttribute('data-pp');
+      if (key === 'sea_level_m') {
+        if (st.sea_level_m !== undefined && st.sea_level_m !== null) el.value = st.sea_level_m;
+        continue;
+      }
       if (!(key in pp)) continue;
       if (el.type === 'checkbox') el.checked = !!pp[key];
       else el.value = pp[key];
     }
+    syncPlanetParamLabels();
   }
   function renderTD() {
     var st = App.state;
@@ -1084,6 +1361,7 @@
     }
     syncRealtimeToggle();
     if ($('showGraticulePill')) $('showGraticulePill').checked = !!App.showGraticule;
+    updateBrightnessClass();
     renderLegend();
   }
   function syncOceanCheckboxes() {
@@ -1200,6 +1478,7 @@
     opts = opts || {};
     App.state = st;
     App.projectName = st.name;
+    syncSavedFromState(st);
     App.rivers = st.rivers || { type: 'FeatureCollection', features: [] };
     if (App.layer === 'climate' && !st.has_climate) App.layer = defaultFallbackView();
     if (App.layer === 'terray' && !st.has_terray_ortho) App.layer = defaultFallbackView();
@@ -1242,8 +1521,10 @@
         App.glCtrl.loadState(st);
       }
     }
+    syncWebglControls();
     updateWebglStatus();
     updateWebglLoop();
+    updateSavePill();
     if (opts.fit) fitView(); else requestRender();
   }
 
@@ -1268,6 +1549,8 @@
   async function loadState(name, opts) {
     opts = opts || {};
     var st = await api('/api/state?project=' + enc(name));
+    App.dirty = false;
+    closeProjectMenu();
     var firstLoad = !App.booted;
     App.booted = true;
     App.selectedRiverId = null;
@@ -1410,6 +1693,7 @@
     if (mode !== 'browse' && mode !== 'terrain' && mode !== 'river') return;
     App.mode = mode;
     App.drag = null;
+    stopInteractionLoop();
     hideHover();
     updateModeUI();
   }
@@ -1465,6 +1749,13 @@
       $('macroContrast').value = String(p.macroContrast);
       $('macroContrastVal').textContent = Number(p.macroContrast).toFixed(2) + '×';
     }
+    var engBtns = document.querySelectorAll('#engineModeButtons button');
+    for (var i = 0; i < engBtns.length; i++) {
+      var isWebgl = engBtns[i].getAttribute('data-engine') === 'webgl';
+      engBtns[i].classList.toggle('active', isWebgl ? (App.layer === 'webgl') : (App.layer !== 'webgl'));
+    }
+    var ft = $('frostedToggle');
+    if (ft) ft.checked = !!App.frosted;
   }
   function setWebglParams(patch) {
     if (!patch) return Object.assign({}, App.webglParams);
@@ -1514,7 +1805,7 @@
       el.textContent = '正在加载 16 位 RG8 高程 / 气候权重 / 人文掩膜 / 7 组无缝微材质…';
       el.classList.remove('warn', 'good');
     } else if (info.ready) {
-      el.textContent = '实时 ' + info.fps.toFixed(1) + ' FPS · ' + String(info.renderer || '').slice(0, 64) +
+      el.textContent = '实时就绪 · Dirty-Flag 按需渲染（静止零重绘） · ' + String(info.renderer || '').slice(0, 64) +
         (info.climate_fallback ? ' · 气候回退权重' : ' · 真实气候权重');
       el.classList.remove('warn');
       el.classList.add('good');
@@ -1530,32 +1821,67 @@
       el.classList.remove('warn', 'good');
     }
   }
-  function webglFrame() {
-    if (App.layer !== 'webgl' || !App.glCtrl || !App.state) {
-      App.webglRaf = 0;
-      return;
-    }
+  function drawWebglOnce() {
+    if (App.layer !== 'webgl' || !App.glCtrl || !App.state) return false;
     var st = App.state;
-    App.glCtrl.draw({
+    App.debug.webglDraws = (App.debug.webglDraws || 0) + 1;
+    return App.glCtrl.draw({
       scale: App.view.scale,
       offX: App.view.offX,
       offY: App.view.offY,
       worldAspect: st.height / st.width
     }, App.webglParams);
-    var now = Date.now();
-    if (now - App.webglStatusAt > 400) {
-      App.webglStatusAt = now;
-      updateWebglStatus();
+  }
+  function webglFrame() { App.webglRaf = 0; }
+  // Dirty-Flag rendering: no persistent rAF loop. render() draws WebGL once per dirty frame;
+  // idle state performs zero rAF callbacks and zero GL draws. While a drag/wheel gesture is
+  // active, a temporary pacing loop keeps one GL draw per frame (sparse on-demand draws show
+  // GPU wake-up tail latency); it stops by itself once the gesture ends.
+  function interactionTick() {
+    if (!App.interactLoopActive) { App.interactLoopRaf = 0; return; }
+    if (!interactionPacingAllowed()) { stopInteractionLoop(); return; }
+    var dragging = !!App.drag;
+    var zooming = !!App.lastGestureAt && (performance.now() - App.lastGestureAt < 180);
+    if (!dragging && !zooming) {
+      App.interactLoopActive = false;
+      App.interactLoopRaf = 0;
+      return;
     }
-    App.webglRaf = requestAnimationFrame(webglFrame);
+    if (App.layer === 'webgl' && App.glCtrl && webglSupported()) {
+      if (App.debug.webglDraws === App.lastInteractDraws) {
+        if (drawWebglOnce()) App.debug.interactDraws = (App.debug.interactDraws || 0) + 1;
+      }
+      App.lastInteractDraws = App.debug.webglDraws;
+    }
+    App.interactLoopRaf = requestAnimationFrame(interactionTick);
+  }
+  function interactionPacingAllowed() {
+    if (!App.glCtrl || !App.glCtrl.getInfo) return false;
+    var info = App.glCtrl.getInfo();
+    var renderer = String((info && info.renderer) || '');
+    // Software rasterizers (SwiftShader / llvmpipe) take hundreds of ms per full-screen
+    // WebGL frame; extra pacing frames would starve input, so stay strictly on-demand.
+    return !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
+  }
+  function startInteractionLoop() {
+    if (App.interactLoopActive) return;
+    if (App.layer !== 'webgl' || !App.glCtrl || !App.state || !webglSupported()) return;
+    if (!interactionPacingAllowed()) return;
+    App.interactLoopActive = true;
+    App.lastInteractDraws = App.debug.webglDraws || 0;
+    App.interactLoopRaf = requestAnimationFrame(interactionTick);
+  }
+  function stopInteractionLoop() {
+    if (App.interactLoopRaf) cancelAnimationFrame(App.interactLoopRaf);
+    App.interactLoopRaf = 0;
+    App.interactLoopActive = false;
   }
   function updateWebglLoop() {
-    if (App.layer === 'webgl' && App.glCtrl && !App.webglRaf) {
-      App.webglRaf = requestAnimationFrame(webglFrame);
-    } else if (App.layer !== 'webgl' && App.webglRaf) {
+    if (App.webglRaf) {
       cancelAnimationFrame(App.webglRaf);
       App.webglRaf = 0;
     }
+    if (App.layer !== 'webgl') stopInteractionLoop();
   }
   function setLayer(layer, opts) {
     opts = opts || {};
@@ -1714,6 +2040,7 @@
         App.state.checksum = res.dem_checksum;
         if (App.state.has_climate) App.state.climate_stale = true;
         renderTerrainStatsOnly();
+        markDirty();
         requestRender();
       }
     } catch (e) {
@@ -1729,6 +2056,7 @@
       var res = await post('/api/terrain/undo', { project: App.state.name });
       if (res.undone) {
         await refreshState(true);
+        markDirty();
         showToast('已撤销上一笔地形雕刻');
       } else {
         showToast('没有可撤销的地形笔迹');
@@ -1741,6 +2069,7 @@
       var res = await post('/api/terrain/orogeny', { project: App.state.name, strength: 1.0 });
       if (res.changed) {
         await refreshState(true);
+        markDirty();
         showToast('河流反推分水岭造山带完成：最大抬升 ' + fmt(res.max_add_m, 0) + ' m');
       } else {
         showToast('造山带未生成：' + (res.reason || '无河流'), true);
@@ -1852,6 +2181,7 @@
   async function finishRiverDrag() {
     var d = App.drag;
     App.drag = null;
+    stopInteractionLoop();
     updateCursor();
     if (!d) return;
     if (d.type === 'draw') {
@@ -1866,6 +2196,7 @@
           });
           App.selectedRiverId = d.redrawOf;
           await reloadRivers();
+          markDirty();
           requestRender();
           showToast('已重画并替换几何（保留 ID / 名称 / 级别，宽度倍率 ' + App.widthScale.toFixed(2) + '×）');
         } else {
@@ -1876,6 +2207,7 @@
           });
           App.selectedRiverId = res.feature.properties.river_id;
           await reloadRivers();
+          markDirty();
           requestRender();
           showToast('已新增 ' + TIER_NAMES[App.tier] + '（' + res.feature.geometry.coordinates.length + ' 节点，已抽稀+平滑）');
         }
@@ -1891,6 +2223,7 @@
         });
         if (App.selectedRiverId && !findRiver(App.selectedRiverId)) App.selectedRiverId = null;
         await reloadRivers();
+        markDirty();
         requestRender();
         showToast('橡皮扫除完成：调整 ' + res3.removed_or_trimmed + ' 条河道');
       } catch (e) { showToast('橡皮扫除失败：' + e.message, true); }
@@ -1903,6 +2236,7 @@
             lon: d.finalLon, lat: d.finalLat, proportional: true
           });
           await reloadRivers();
+          markDirty();
           requestRender();
           showToast('节点已移动（邻近节点按比例软跟随）');
         } catch (e) { showToast('节点移动失败：' + e.message, true); await reloadRivers(); }
@@ -1924,6 +2258,7 @@
         startOffX: App.view.offX, startOffY: App.view.offY,
         moved: false
       };
+      startInteractionLoop();
       updateCursor();
       return;
     }
@@ -1931,6 +2266,7 @@
       if (!insideWorld(p.x, p.y)) return;
       App.drag = { type: 'brush' };
       App.terrainLastDab = { x: p.x, y: p.y };
+      startInteractionLoop();
       terrainDab(p.x, p.y);
       requestRender();
       return;
@@ -1939,6 +2275,7 @@
       if (!insideWorld(p.x, p.y)) return;
       if (App.riverAction === 'free') {
         App.drag = { type: 'draw', points: [] };
+        startInteractionLoop();
         addDrawPoint(p.x, p.y);
         requestRender();
       } else if (App.riverAction === 'redraw') {
@@ -1951,10 +2288,12 @@
         App.selectedRiverId = (hit.properties || {}).river_id;
         renderRiverList();
         App.drag = { type: 'draw', points: [], redrawOf: App.selectedRiverId };
+        startInteractionLoop();
         addDrawPoint(p.x, p.y);
         requestRender();
       } else if (App.riverAction === 'eraser') {
         App.drag = { type: 'erase', points: [] };
+        startInteractionLoop();
         addEraserPoint(p.x, p.y);
         requestRender();
       } else if (App.riverAction === 'nodes') {
@@ -1972,6 +2311,7 @@
               type: 'node', riverId: nh.riverId, index: nh.index,
               startCoords: cloneCoords(f)
             };
+            startInteractionLoop();
             updateCursor();
             requestRender();
           }
@@ -1991,6 +2331,7 @@
     App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
     var d = App.drag;
     if (d) {
+      if (!App.interactLoopActive) startInteractionLoop();
       if (d.type === 'pan') {
         var dx = p.x - d.startX, dy = p.y - d.startY;
         if (Math.abs(dx) + Math.abs(dy) > 2) d.moved = true;
@@ -2030,6 +2371,7 @@
   function onMouseUp(e) {
     var d = App.drag;
     if (!d) return;
+    stopInteractionLoop();
     if (d.type === 'pan') {
       App.drag = null;
       updateCursor();
@@ -2071,6 +2413,8 @@
     App.view.scale = newScale;
     App.view.offX = p.x - u * newScale;
     App.view.offY = p.y - v * newScale * worldAspect();
+    App.lastGestureAt = performance.now();
+    startInteractionLoop();
     requestRender();
   }
 
@@ -2097,6 +2441,7 @@
       App.tileImgs.clear();
       applyState(res.state, { fit: false });
       if (App.state.has_climate) fetchStreamlines();
+      markDirty();
       requestRender();
       showToast('覆写已写入 climate_overrides.json，并已叠加到气候呈现');
     } catch (e) { showToast('覆写失败：' + e.message, true); }
@@ -2107,6 +2452,7 @@
       var res = await post('/api/climate_overrides/delete', { project: App.state.name, id: id });
       App.tileImgs.clear();
       applyState(res.state, { fit: false });
+      markDirty();
       requestRender();
       showToast('已删除覆写');
     } catch (e) { showToast('删除覆写失败：' + e.message, true); }
@@ -2114,16 +2460,21 @@
   async function saveParams() {
     if (!App.state) return;
     var pp = {};
+    var sea = null;
     var els = document.querySelectorAll('#planetParams [data-pp]');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       var key = el.getAttribute('data-pp');
       if (el.type === 'checkbox') pp[key] = el.checked;
+      else if (key === 'sea_level_m') sea = parseFloat(el.value);
       else pp[key] = parseFloat(el.value);
     }
+    var payload = { project: App.state.name, planet_params: pp };
+    if (sea !== null && isFinite(sea)) payload.sea_level_m = sea;
     try {
-      var res = await post('/api/project/params', { project: App.state.name, planet_params: pp });
+      var res = await post('/api/project/params', payload);
       applyState(res.state, { fit: false });
+      markSaved(res.state && res.state.saved_at_ms);
       showToast('行星参数已写入 project.json（下次重算生效）');
     } catch (e) { showToast('保存行星参数失败：' + e.message, true); }
   }
@@ -2132,7 +2483,7 @@
     if (!show) { ov.classList.add('hidden'); return; }
     ov.classList.remove('hidden');
     if (stage !== undefined) $('progressStage').textContent = stage;
-    if (pct !== undefined) $('progressBar').style.width = Math.max(0, Math.min(100, pct)) + '%';
+    if (pct !== undefined) $('progressBar').style.transform = 'scaleX(' + (Math.max(0, Math.min(100, pct)) / 100) + ')';
     if (log !== undefined) $('progressLog').textContent = log || '';
   }
   async function recompute() {
@@ -2153,6 +2504,7 @@
       if (j.status === 'done') {
         clearInterval(App.jobPoll); App.jobPoll = null;
         await refreshState(true);
+        markDirty();
         App.layer = 'climate';
         App.legendCollapsed = false;
         syncLayerButtons();
@@ -2202,7 +2554,11 @@
   }
 
   /* ---------------- modals ---------------- */
-  function openModal(id) { $(id).classList.add('open'); }
+  function openModal(id) {
+    closeProjectMenu();
+    if (App.settingsOpen) closeSettings();
+    $(id).classList.add('open');
+  }
   function closeModal(id) { $(id).classList.remove('open'); }
 
   async function createProject() {
@@ -2219,6 +2575,7 @@
     var ew = parseInt($('newEW').value, 10), eh = parseInt($('newEH').value, 10);
     if (ew > 0) body.engine_width = ew;
     if (eh > 0) body.engine_height = eh;
+    if (!confirmDiscard('创建并切换工程')) return;
     try {
       var res = await post('/api/projects', body);
       closeModal('modalNew');
@@ -2229,6 +2586,7 @@
   async function submitImportDem() {
     var file = $('demFile').files && $('demFile').files[0];
     if (!file) { showToast('请选择 DEM 文件', true); return; }
+    if (!confirmDiscard('导入外部 DEM 并切换工程')) return;
     try {
       showToast('正在读取并导入 DEM…');
       var b64 = await readFileAsBase64(file);
@@ -2254,6 +2612,7 @@
   async function submitImportAzgaar() {
     var file = $('azFile').files && $('azFile').files[0];
     if (!file) { showToast('请选择 JSON / GeoJSON 文件', true); return; }
+    if (!confirmDiscard('导入 Azgaar/GeoJSON')) return;
     try {
       showToast('正在解析 Azgaar / GeoJSON…');
       var raw = await readFileAsBase64(file);
@@ -2289,6 +2648,7 @@
     window.addEventListener('mouseup', onMouseUp);
     canvas.addEventListener('mouseleave', onMouseLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('blur', function () { stopInteractionLoop(); });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     canvas.addEventListener('dblclick', function (e) {
       if (!App.state) return;
@@ -2417,6 +2777,16 @@
       } catch (e) { showToast('插件请求失败：' + e.message, true); }
     });
     window.addEventListener('keydown', function (e) {
+      var tgt = e.target;
+      var tag = String((tgt && tgt.tagName) || '').toLowerCase();
+      var isField = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(tgt && tgt.isContentEditable);
+      if (e.key === 'Tab' && !isField && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (document.querySelector('.modal-overlay.open')) return;
+        e.preventDefault();
+        toggleUI();
+        return;
+      }
+      if (isField) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && App.mode === 'terrain') {
         e.preventDefault();
         undoTerrain();
@@ -2424,9 +2794,29 @@
         e.preventDefault();
         saveProject();
       } else if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-overlay.open').forEach(function (m) { m.classList.remove('open'); });
-        if (App.drag) { App.drag = null; updateCursor(); requestRender(); }
+        var openModalEl = document.querySelector('.modal-overlay.open');
+        if (openModalEl) {
+          openModalEl.classList.remove('open');
+        } else if (App.settingsOpen) {
+          closeSettings();
+        } else if ($('projectMenu') && $('projectMenu').classList.contains('open')) {
+          closeProjectMenu();
+        } else if (App.drag) {
+          App.drag = null;
+          stopInteractionLoop();
+          updateCursor();
+          requestRender();
+        }
       }
+    });
+    window.addEventListener('beforeunload', function (e) {
+      if (!App.dirty) return;
+      e.preventDefault();
+      e.returnValue = '当前工程有未保存修改，确定离开吗？';
+      return e.returnValue;
+    });
+    document.addEventListener('click', function (e) {
+      if (!e.target || !e.target.closest || !e.target.closest('.proj-cluster')) closeProjectMenu();
     });
 
     // river controls
@@ -2457,6 +2847,7 @@
       try {
         var res = await post('/api/rivers/save', { project: App.state.name, rivers: App.rivers });
         applyState(res.state, { fit: false });
+        markSaved(res.state && res.state.saved_at_ms);
         showToast('河道已写入 rivers.geojson 并完成 Contract 打包');
       } catch (e) { showToast('保存河道失败：' + e.message, true); }
     });
@@ -2466,6 +2857,7 @@
       try {
         var res = await post('/api/rivers/clear_auto', { project: App.state.name });
         await reloadRivers();
+        markDirty();
         showToast('已清空自动 D8 河 ' + res.removed + ' 条，保留手绘河 ' + res.remaining + ' 条');
       } catch (e) { showToast('清空自动河失败：' + e.message, true); }
     });
@@ -2477,6 +2869,7 @@
         await post('/api/rivers/delete', { project: App.state.name, river_id: rid });
         App.selectedRiverId = null;
         await reloadRivers();
+        markDirty();
         showToast('已删除选中河道 ' + rid);
       } catch (e) { showToast('删除失败：' + e.message, true); }
     });
@@ -2484,29 +2877,79 @@
     // top bar
     $('projectSelect').addEventListener('change', function () {
       if (this.value && (!App.state || this.value !== App.state.name)) {
+        if (!confirmDiscard('切换工程')) {
+          this.value = App.state ? App.state.name : '';
+          return;
+        }
         loadState(this.value, { fit: true }).catch(function (e) { showToast(e.message, true); });
       }
     });
-    $('btnNew').addEventListener('click', function () { openModal('modalNew'); });
-    $('btnImportDem').addEventListener('click', function () { openModal('modalImportDem'); });
-    $('btnImportAzgaar').addEventListener('click', function () { openModal('modalImportAzgaar'); });
+    $('btnProjectMenu').addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleProjectMenu();
+    });
+    $('btnMenuSave').addEventListener('click', function () { closeProjectMenu(); saveProject(); });
+    $('btnNew').addEventListener('click', function () {
+      closeProjectMenu();
+      if (!confirmDiscard('新建工程')) return;
+      openModal('modalNew');
+    });
+    $('btnImportDem').addEventListener('click', function () {
+      closeProjectMenu();
+      if (!confirmDiscard('导入外部 DEM')) return;
+      openModal('modalImportDem');
+    });
+    $('btnImportAzgaar').addEventListener('click', function () {
+      closeProjectMenu();
+      if (!confirmDiscard('导入 Azgaar/GeoJSON')) return;
+      openModal('modalImportAzgaar');
+    });
     $('btnSave').addEventListener('click', saveProject);
     $('btnExportProj').addEventListener('click', function () {
+      closeProjectMenu();
       if (!App.state) return;
       window.open('/api/project/export?project=' + enc(App.state.name), '_blank');
     });
+    $('btnTerrayMenu').addEventListener('click', function () {
+      closeProjectMenu();
+      if (!App.state) return;
+      renderGallery();
+      openModal('modalGallery');
+      setTimeout(function () {
+        var tp = $('terrayPanel');
+        if (tp && tp.scrollIntoView) tp.scrollIntoView({ block: 'nearest' });
+      }, 30);
+    });
+    $('btnSettings').addEventListener('click', toggleSettings);
+    $('btnCloseSettings').addEventListener('click', closeSettings);
     $('btnGallery').addEventListener('click', function () {
       if (!App.state) return;
       renderGallery();
       openModal('modalGallery');
     });
     $('btnRecompute').addEventListener('click', recompute);
+    $('leftDockTab').addEventListener('click', function () { toggleDock('left'); });
+    $('rightDockTab').addEventListener('click', function () { toggleDock('right'); });
+    document.querySelectorAll('#engineModeButtons button').forEach(function (b) {
+      b.addEventListener('click', function () { setEngineMode(b.getAttribute('data-engine')); });
+    });
+    if ($('frostedToggle')) {
+      $('frostedToggle').addEventListener('change', function () { setFrosted(this.checked); });
+    }
+    document.querySelectorAll('#planetParams [data-pp]').forEach(function (el) {
+      var ev = el.type === 'checkbox' ? 'change' : 'input';
+      el.addEventListener(ev, function () {
+        syncPlanetParamLabels();
+        markDirty();
+      });
+    });
     $('grossToggle').addEventListener('change', async function () {
       if (!App.state) { this.checked = false; return; }
       try {
         var res = await post('/api/project/gross_extension', { project: App.state.name, enabled: this.checked });
         App.state.gross_extension = res.gross_extension;
         renderGross();
+        markDirty();
       } catch (e) { showToast('切换世界观扩展包失败：' + e.message, true); }
     });
     $('btnSaveParams').addEventListener('click', saveParams);
@@ -2553,6 +2996,7 @@
         var res = await post('/api/terray/ingest', { project: App.state.name, filename: file.name, data_base64: b64 });
         App.tileImgs.clear();
         applyState(res.state, { fit: false });
+        markDirty();
         $('terrayIngestInfo').textContent = '已回烘 ' + res.tile_count + ' 张瓦片 · ' + res.width + '×' + res.height;
         showToast('Terray 正射已回烘 ' + res.tile_count + ' 张瓦片');
       } catch (e) { showToast('回烘 Terray 正射失败：' + e.message, true); }
@@ -2563,6 +3007,7 @@
     try {
       var res = await post('/api/project/save', { project: App.state.name });
       applyState(res.state, { fit: false });
+      markSaved(res.state && res.state.saved_at_ms);
       showToast('工程已保存并打包 Contract v1.0 标准文件');
     } catch (e) { showToast('保存失败：' + e.message, true); }
   }
@@ -2571,8 +3016,12 @@
   async function init() {
     bindEvents();
     resizeCanvas();
+    applyResponsiveDocks();
+    updateFrostedUI();
+    updateSavePill();
     window.addEventListener('resize', function () {
       resizeCanvas();
+      applyResponsiveDocks();
       if (App.state && !App.view.fitted) fitView();
     });
     // ensure default modes / labels
@@ -2582,6 +3031,7 @@
     setTier(1);
     renderWidthPreview();
     syncWebglControls();
+    syncPlanetParamLabels();
     updateWebglStatus();
     renderHumanStatus();
     try {
@@ -2589,10 +3039,34 @@
     } catch (e) {
       showToast('初始化失败：' + e.message, true);
     }
-    window.__geoDebug = {
+    window.__studio = {
       getApp: function () { return App; },
       getState: function () { return App.state; },
       getCounts: function () { return Object.assign({}, App.debug); },
+      getDirty: function () { return !!App.dirty; },
+      getSavedAt: function () { return App.savedAt; },
+      isUIHidden: function () { return !!App.uiHidden; },
+      setUIHidden: setUIHidden,
+      toggleUI: toggleUI,
+      getFrosted: function () { return !!App.frosted; },
+      setFrosted: setFrosted,
+      openSettings: openSettings,
+      closeSettings: closeSettings,
+      toggleSettings: toggleSettings,
+      getSettingsOpen: function () { return !!App.settingsOpen; },
+      toggleDock: toggleDock,
+      getDockState: function () { return { left: !!App.leftDockCollapsed, right: !!App.rightDockCollapsed, narrow: isNarrowViewport() }; },
+      getPerf: function () {
+        return {
+          overlayRenders: App.debug.overlayRenders || 0,
+          webglDraws: App.debug.webglDraws || 0,
+          interactDraws: App.debug.interactDraws || 0,
+          interactLoop: !!App.interactLoopActive,
+          interactPacing: interactionPacingAllowed(),
+          raf: App.webglRaf || 0,
+          frames: App.glCtrl && App.glCtrl.getInfo ? App.glCtrl.getInfo().frames : 0
+        };
+      },
       getView: function () { return Object.assign({}, App.view, { W: App.state ? App.state.width : 0, H: App.state ? App.state.height : 0 }); },
       screenOfLonLat: lonLatToScreen,
       lonLatOfScreen: screenToLonLat,
