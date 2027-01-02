@@ -2,6 +2,7 @@
 """Geo Editor Studio HTTP server (stdlib only, Contract v1.0 + Mock uuz)."""
 import base64
 import json
+import math
 import mimetypes
 import os
 import sys
@@ -105,6 +106,171 @@ def gallery_with_urls(proj):
         else:
             it["url"] = ""
     return items
+
+
+# ---- 地点百科词条持久化（XUZHI-WIKI-001）----
+# projects/<name>/places_lore.json；缺失时读回空列表，写入走 io_utils 原子 tmp+rename。
+PLACES_FILE = "places_lore.json"
+_PLACE_ID_MAX = 64
+_PLACE_NAME_MAX = 80
+_PLACE_TIER_MAX = 40
+_PLACE_TEXT_MAX = 4000
+_PLACE_OPTIONAL_TEXT = ("sub", "category", "art", "icon", "image",
+                         "epitaph", "summary")
+_PLACE_SECTIONS = ("history", "economy", "politics", "rumors")
+_PLACE_CRUMB = ("continent", "region", "country")
+
+
+def _places_path(proj):
+    return Path(proj.path) / PLACES_FILE
+
+
+def load_places(proj):
+    """读取工程词条；文件缺失 / 损坏时优雅返回空列表。"""
+    raw = read_json(_places_path(proj), default=None)
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        raw = raw.get("places")
+    if not isinstance(raw, list):
+        return []
+    return [p for p in raw if isinstance(p, dict)]
+
+
+def _req_text(value, field, limit):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("%s 必须是非空字符串" % field)
+    if len(value) > limit:
+        raise ValueError("%s 长度超过 %d" % (field, limit))
+    return value.strip()
+
+
+def _opt_text(value, field, limit):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("%s 必须是字符串或 null" % field)
+    if len(value) > limit:
+        raise ValueError("%s 长度超过 %d" % (field, limit))
+    return value
+
+
+def _validate_place(raw, idx):
+    if not isinstance(raw, dict):
+        raise ValueError("places[%d] 必须是对象" % idx)
+    prefix = "places[%d]" % idx
+    place = dict(raw)
+    place["id"] = _req_text(raw.get("id"), prefix + ".id", _PLACE_ID_MAX)
+    place["name"] = _req_text(raw.get("name"), prefix + ".name", _PLACE_NAME_MAX)
+    tier = raw.get("tier_type") or raw.get("typeLabel")
+    tier = _req_text(tier, prefix + ".tier_type", _PLACE_TIER_MAX)
+    place["tier_type"] = tier
+    label = raw.get("typeLabel")
+    place["typeLabel"] = label.strip() if isinstance(label, str) and label.strip() else tier
+    for field in _PLACE_OPTIONAL_TEXT:
+        if field in raw:
+            place[field] = _opt_text(raw.get(field), prefix + "." + field, _PLACE_TEXT_MAX)
+    if "map" in raw:
+        flag = raw.get("map")
+        if flag is None:
+            place["map"] = None
+        elif isinstance(flag, bool):
+            place["map"] = flag
+        else:
+            raise ValueError(prefix + ".map 必须是布尔值或 null")
+    crumb = raw.get("crumb")
+    if crumb is not None:
+        if not isinstance(crumb, dict):
+            raise ValueError(prefix + ".crumb 必须是对象或 null")
+        out_crumb = {}
+        for key in _PLACE_CRUMB:
+            out_crumb[key] = _opt_text(crumb.get(key), prefix + ".crumb." + key,
+                                       _PLACE_NAME_MAX)
+        place["crumb"] = out_crumb
+    facts = raw.get("facts")
+    if facts is not None:
+        if not isinstance(facts, list):
+            raise ValueError(prefix + ".facts 必须是数组或 null")
+        out_facts = []
+        for j, f in enumerate(facts):
+            if not isinstance(f, dict):
+                raise ValueError(prefix + ".facts[%d] 必须是对象" % j)
+            key = _req_text(f.get("k"), prefix + ".facts[%d].k" % j, _PLACE_NAME_MAX)
+            val = f.get("v")
+            if isinstance(val, list):
+                out_facts.append({"k": key, "v": [
+                    _req_text(t, prefix + ".facts[%d].v" % j, _PLACE_TEXT_MAX)
+                    for t in val]})
+            else:
+                out_facts.append({"k": key, "v": _opt_text(
+                    val, prefix + ".facts[%d].v" % j, _PLACE_TEXT_MAX)})
+            if isinstance(f.get("color"), str) and f["color"].strip():
+                out_facts[-1]["color"] = f["color"].strip()[:24]
+        place["facts"] = out_facts
+    sections = raw.get("sections")
+    if sections is not None:
+        if not isinstance(sections, dict):
+            raise ValueError(prefix + ".sections 必须是对象或 null")
+        out_sections = {}
+        for key in _PLACE_SECTIONS:
+            if key in sections:
+                out_sections[key] = _opt_text(sections[key], prefix + ".sections." + key,
+                                                 _PLACE_TEXT_MAX)
+        place["sections"] = out_sections
+    links = raw.get("links")
+    if links is not None:
+        if not isinstance(links, list):
+            raise ValueError(prefix + ".links 必须是数组或 null")
+        place["links"] = [_req_text(x, prefix + ".links", _PLACE_ID_MAX)
+                           for x in links]
+    for field, lo, hi in (("lon", -180.0, 180.0), ("lat", -90.0, 90.0)):
+        value = raw.get(field)
+        if value is None:
+            place[field] = None      # 未知：该词条未标注坐标（不得补零）
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(prefix + "." + field + " 必须是数值或 null")
+        fval = float(value)
+        if not math.isfinite(fval):
+            raise ValueError(prefix + "." + field + " 必须是有限数值")
+        if fval < lo or fval > hi:
+            raise ValueError(prefix + "." + field + " 超出范围 [%g, %g]" % (lo, hi))
+        place[field] = fval
+    return place
+
+
+def validate_places(raw_list):
+    if not isinstance(raw_list, list):
+        raise ValueError("places 必须是数组")
+    if len(raw_list) > 5000:
+        raise ValueError("词条数量超过 5000 上限")
+    out = []
+    seen = set()
+    for idx, raw in enumerate(raw_list):
+        place = _validate_place(raw, idx)
+        if place["id"] in seen:
+            raise ValueError("词条 id 重复: %s" % place["id"])
+        seen.add(place["id"])
+        out.append(place)
+    return out
+
+
+def save_places(proj, body):
+    """全量覆盖（places）或按 id 单条 upsert（place）；原子写 tmp + rename。"""
+    if not isinstance(body, dict):
+        raise ValueError("请求体必须是 JSON 对象")
+    if body.get("place") is not None:
+        incoming = validate_places([body["place"]])
+        merged = {p["id"]: p for p in load_places(proj)}
+        for place in incoming:
+            merged[place["id"]] = place
+        result = list(merged.values())
+    elif "places" in body:
+        result = validate_places(body.get("places") or [])
+    else:
+        raise ValueError("请求体需要 places 数组或 place 对象")
+    atomic_write_json(_places_path(proj), result)
+    return result
 
 
 def build_state(proj):
@@ -661,6 +827,12 @@ class Handler(BaseHTTPRequestHandler):
             with PROJECT_LOCK:
                 out = LABELS.collect_labels(proj)
             self._send_json({"ok": True, "labels": out})
+            return
+        if path == "/api/places":
+            proj = self._project_from_q()
+            with PROJECT_LOCK:
+                out = load_places(proj)
+            self._send_json({"ok": True, "places": out})
             return
         if path == "/api/soil":
             proj = self._project_from_q()
@@ -1250,6 +1422,16 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 raise ApiError(str(exc), 400)
             self._send_json({"ok": True, "labels": out})
+            return
+
+        if path == "/api/places":
+            proj = self._project_from_body(body)
+            try:
+                with PROJECT_LOCK:
+                    out = save_places(proj, body)
+            except ValueError as exc:
+                raise ApiError(str(exc), 400)
+            self._send_json({"ok": True, "places": out})
             return
 
         if path == "/api/climate/recompute":

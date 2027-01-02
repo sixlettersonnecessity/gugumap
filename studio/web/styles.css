@@ -479,6 +479,11 @@ body.ui-hidden #scaleBar,body.ui-hidden #compassRose{opacity:0!important}
   #compassRose{right:48px}
 }
 
+/* ---- 地点百科 / 资料库 (XUZHI-WIKI-001) ---- */
+body.wiki-card-open #rightBar{opacity:0;pointer-events:none;transition:opacity .18s ease}
+body.wiki-card-open #rightBar *{pointer-events:none!important}
+body.wiki-card-open #hoverTip{display:none!important}
+.cursor-pointer{cursor:pointer!important}
 /* ---- 土壤与地质分析图层 (XUZHI-SOIL-001) ---- */
 .analysis-pill{position:relative;display:inline-flex;align-items:center}
 .analysis-pill>button{white-space:nowrap}

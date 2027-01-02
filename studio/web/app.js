@@ -1207,7 +1207,7 @@
     // 顶层画布（云层之上）：弧形地名标注 + 古典图标（云不挡地名）
     var topCtx = null;
     var topCv = $('overlayTop');
-    if (topCv && (App.labels.enabled || App.showHuman)) {
+    if (topCv && (App.labels.enabled || App.showHuman || App.wikiAnim)) {
       topCtx = topCv.getContext('2d');
       if (topCtx) {
         var tdpr = App.canvasSize.dpr || 1;
@@ -1218,6 +1218,8 @@
     if (App.labels.enabled && labelsTarget() === 'overlay') labelsDrawOverlay(false, topCtx);
     // 人文城镇古典图标：绘于地名标注之后，按当前帧标注矩形避让（不与弯曲地名叠糊）
     if (App.showHuman) drawHumanIcons(topCtx);
+    // 百科定位脉冲环（≤1.2s，动画结束即停 rAF）
+    if (App.wikiAnim) drawWikiPulse(topCtx);
     // DOM 装饰（指南针玫瑰 / 菱形分割线）：主题切换时自动换用对应配色
     iconsApplyDecor();
     labelsAfterDraw();
@@ -1631,6 +1633,7 @@
     }
     else if (App.mode === 'soil') cls = 'cursor-brush';
     if (App.drag && App.drag.type === 'pan') cls = 'cursor-grabbing';
+    if (App.wikiHoverPlace) cls = 'cursor-pointer';
     c.className = cls;
   }
   function webglSupported() {
@@ -1797,6 +1800,7 @@
     opts = opts || {};
     App.state = st;
     App.projectName = st.name;
+    wikiLoadPlaces();   /* 切换工程后重载百科词条 */
     syncSavedFromState(st);
     App.rivers = st.rivers || { type: 'FeatureCollection', features: [] };
     if (App.layer === 'climate' && !st.has_climate) App.layer = defaultFallbackView();
@@ -2636,6 +2640,255 @@
       if (window.console && window.console.warn) window.console.warn('[icons] 图标源载入失败：', e && e.message);
     });
   }
+
+  /* ================= 地点百科 / 资料库（XUZHI-WIKI-001） =================
+   * PlaceWikiManager 来自 /static/place_wiki.js（ES module，零外网、零构建）。
+   * 词条持久化：projects/<name>/places_lore.json（GET / POST /api/places，原子写）。
+   * 互动契约：仅「✋ 浏览查看」模式点击命中词条的地名才弹出第一级百科浮卡；编辑模式严禁误弹。
+   * 浮卡与「当前探查」互斥；定位飞行 + 三圈扩散脉冲环 ≤1.2s，动画结束立即停 rAF。
+   */
+  var Wiki = null;
+  App.wiki = null;
+  App.wikiAnim = null;
+  App.wikiHoverPlace = false;
+
+  function wikiEnc(v) { return encodeURIComponent(String(v == null ? '' : v)); }
+  function wikiProjectName() { return (App.state && App.state.name) || App.projectName || ''; }
+  function wikiHas(name) {
+    if (!Wiki || typeof Wiki[name] !== 'function') return false;
+    try { return !!Wiki[name](); } catch (e) { return false; }
+  }
+  function wikiPlaces() {
+    if (!Wiki || typeof Wiki.getPlaces !== 'function') return [];
+    try { return Wiki.getPlaces() || []; } catch (e) { return []; }
+  }
+  function wikiPlaceById(id) {
+    var list = wikiPlaces();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id) === String(id)) return list[i];
+    }
+    return null;
+  }
+
+  function wikiLoadPlaces() {
+    var name = wikiProjectName();
+    if (!name || !Wiki) return;
+    api('/api/places?project=' + wikiEnc(name)).then(function (d) {
+      if (!Wiki) return;
+      Wiki.setPlaces((d && d.places) || []);
+    })['catch'](function () { /* 文件缺失时后端返回 []，此处忽略网络异常 */ });
+  }
+
+  function wikiSavePlaces(places) {
+    var name = wikiProjectName();
+    if (!name) return;
+    post('/api/places', { project: name, places: places || [] }).then(function (d) {
+      if (Wiki && d && d.ok && typeof Wiki.setPlaces === 'function') Wiki.setPlaces(d.places || []);
+    })['catch'](function () { showToast('百科词条保存失败'); });
+  }
+
+  /* 只读实时地理徽章：海拔 · 柯本气候 · 主导土壤（本地 /api/probe + /api/soil） */
+  function wikiProbe(lon, lat) {
+    var out = { elevation: null, climate: null, soil: null };
+    var name = wikiProjectName();
+    if (!name) return Promise.resolve(out);
+    var q = 'project=' + wikiEnc(name) +
+            '&lon=' + Number(lon).toFixed(3) + '&lat=' + Number(lat).toFixed(3);
+    return Promise.all([
+      api('/api/probe?' + q)['catch'](function () { return null; }),
+      api('/api/soil?' + q)['catch'](function () { return null; })
+    ]).then(function (res) {
+      var ex = res[0] || {};
+      var sp = (res[1] && res[1].point) || {};
+      var elev = (typeof ex.elevation_m === 'number' && isFinite(ex.elevation_m)) ? ex.elevation_m : null;
+      var climate = (ex.climate_available && ex.climate_name) ? ex.climate_name : null;
+      var soil = null;
+      var dom = sp.dominant_soil;
+      if (dom && typeof dom === 'object') {
+        soil = dom.name ? (dom.code ? dom.name + ' ' + dom.code : dom.name) : (dom.code || null);
+      } else if (typeof dom === 'string') {
+        soil = dom;
+      }
+      return { elevation: elev, climate: climate, soil: soil };
+    })['catch'](function () { return out; });
+  }
+
+  /* 词条 <-> 地图标注匹配：同 id 或同 name */
+  function wikiPlaceForLabel(lhit) {
+    if (!lhit) return null;
+    var list = wikiPlaces();
+    if (!list.length) return null;
+    var text = String((lhit.text || lhit.name || '') || '').trim();
+    var lid = String((lhit.id || lhit.rawId || '') || '').trim();
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (!p) continue;
+      if (lid && String(p.id) === lid) return p;
+      if (text && (String(p.name) === text || String(p.id) === text)) return p;
+    }
+    return null;
+  }
+
+  function wikiHoverPlace(x, y) {
+    if (App.mode !== 'pan' || !Wiki) return null;
+    return wikiPlaceForLabel(labelsHitAt(x, y));
+  }
+
+  function wikiOpenCard(place, sx, sy) {
+    if (!Wiki || !place) return false;
+    var anchor = (typeof sx === 'number' && typeof sy === 'number' &&
+                  isFinite(sx) && isFinite(sy)) ? { x: sx, y: sy } : null;
+    try {
+      Wiki.openCard(place, anchor);
+    } catch (e) {
+      try { Wiki.openCard(place.id); } catch (e2) { return false; }
+    }
+    return true;
+  }
+
+  /* 百科浮卡 / 资料库 与「当前探查」互斥：打开时收起右侧探查浮卡 */
+  function wikiSyncOverlayState(isOpen) {
+    if (isOpen) document.body.classList.add('wiki-card-open');
+    else document.body.classList.remove('wiki-card-open');
+  }
+
+  /* 卡内 [⌖ 探测气候土壤]：关卡并切回「当前探查」 */
+  function wikiProbeHere(place) {
+    if (!place) return;
+    var lon = Number(place.lon), lat = Number(place.lat);
+    if (Wiki && typeof Wiki.closeCard === 'function') Wiki.closeCard();
+    if (isFinite(lon) && isFinite(lat) && typeof pinAt === 'function') {
+      pinAt(Math.max(-180, Math.min(180, lon)), clampLat(lat));
+    }
+  }
+
+  /* 定位飞行 + 三圈扩散脉冲环：总时长 ≤1.2s，动画消退后立即停掉 rAF 调度 */
+  function wikiStopAnim() {
+    if (App.wikiAnim) {
+      if (App.wikiAnim.raf) cancelAnimationFrame(App.wikiAnim.raf);
+      App.wikiAnim = null;
+    }
+  }
+  function wikiLocate(place) {
+    if (!place || !App.state) return;
+    var lon = Number(place.lon), lat = Number(place.lat);
+    if (!isFinite(lon) || !isFinite(lat)) return;
+    var cs = App.canvasSize || { w: 800, h: 600 };
+    var fit = getFitScale();
+    var scale = Math.min(Math.max(App.view.scale, fit * 1.6), fit * 4.5);
+    var aspect = worldAspect();
+    var worldH = scale * aspect;
+    var cx = cs.w / 2, cy = cs.h / 2;
+    var to = {
+      scale: scale,
+      offX: cx - (lon + 180) / 360 * scale,
+      offY: cy - (90 - lat) / 180 * worldH
+    };
+    wikiStopAnim();
+    var anim = {
+      t0: 0, dur: 1100, raf: 0, pulse: 0, cx: cx, cy: cy,
+      from: { scale: App.view.scale, offX: App.view.offX, offY: App.view.offY },
+      to: to
+    };
+    App.wikiAnim = anim;
+    function step(ts) {
+      if (App.wikiAnim !== anim) return;
+      if (!anim.t0) anim.t0 = ts;
+      var el = ts - anim.t0;
+      var k = el >= anim.dur ? 1 : el / anim.dur;
+      var e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      App.view.scale = anim.from.scale + (anim.to.scale - anim.from.scale) * e;
+      App.view.offX = anim.from.offX + (anim.to.offX - anim.from.offX) * e;
+      App.view.offY = anim.from.offY + (anim.to.offY - anim.from.offY) * e;
+      anim.pulse = k;
+      requestRender();
+      if (k >= 1) {
+        App.wikiAnim = null;
+        anim.raf = 0;
+        requestRender();   /* 收尾一帧：脉冲消退归零 */
+        return;            /* 立即停掉 rAF 调度，静止态零帧 */
+      }
+      anim.raf = requestAnimationFrame(step);
+    }
+    anim.raf = requestAnimationFrame(step);
+  }
+
+  /* 脉冲环：Canvas2D 顶层叠加（云层之上），三圈错峰扩散 */
+  function drawWikiPulse(ctx) {
+    var a = App.wikiAnim;
+    if (!a || !ctx) return;
+    var k = a.pulse;
+    if (k >= 1) return;
+    var x = a.cx, y = a.cy;
+    ctx.save();
+    for (var i = 0; i < 3; i++) {
+      var kk = k * 3 - i;
+      if (kk < 0 || kk > 1) continue;
+      var r = 16 + kk * 96;
+      var alpha = (1 - kk) * (1 - kk) * 0.62;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(242, 217, 164, ' + alpha.toFixed(3) + ')';
+      ctx.lineWidth = 2.4 * (1 - kk * 0.55);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, 3.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 236, 198, ' + (0.85 * (1 - k)).toFixed(3) + ')';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* 主题联动：史图清新 / 白模雕山 -> light；仿卫星 / 柯本气候 / 正射 -> dark */
+  function wikiSyncTheme(viewKey) {
+    if (!Wiki || typeof Wiki.setTheme !== 'function') return;
+    var vk = viewKey || App.viewKey || '';
+    try { if (!vk) vk = currentViewKey(); } catch (e) { vk = 'sat'; }
+    var light = (vk === 'hypso' || vk === 'clay');
+    Wiki.setTheme(light ? 'light' : 'dark');
+  }
+
+  function wikiInit() {
+    if (!window.Promise) return;
+    import('/static/place_wiki.js').then(function (m) {
+      var Ctor = m && (m.PlaceWikiManager || m.default);
+      if (typeof Ctor !== 'function') return;
+      Wiki = new Ctor({
+        theme: 'dark',
+        places: [],
+        onLocate: function (place) { wikiLocate(place); },
+        onSave: function (places) { wikiSavePlaces(places); },
+        onOpenChange: function (isOpen) { wikiSyncOverlayState(isOpen); },
+        onProbeHere: function (place) { wikiProbeHere(place); },
+        probe: function (lon, lat) { return wikiProbe(lon, lat); }
+      });
+      App.wiki = Wiki;
+      wikiSyncTheme();
+      wikiLoadPlaces();
+      var b = $('btnWiki');
+      if (b) {
+        b.disabled = false;
+        b.setAttribute('aria-busy', 'false');
+        b.addEventListener('click', function () {
+          if (Wiki && typeof Wiki.openWiki === 'function') Wiki.openWiki();
+        });
+      }
+    })['catch'](function (e) {
+      if (window.console && window.console.warn) {
+        window.console.warn('[wiki] 百科模块载入失败：', e && e.message);
+      }
+    });
+  }
+
+  function wikiInitSafe() {
+    try { wikiInit(); } catch (e) { /* 静默：不拖垮主应用 */ }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wikiInitSafe);
+  } else {
+    wikiInitSafe();
+  }
+
   function iconsSyncScale() {
     var R = window.StudioIconRenderer;
     if (R && R.setScale) R.setScale((App.canvasSize && App.canvasSize.dpr) || 1);
@@ -4159,6 +4412,7 @@
   }
   function selectView(viewKey) {
     if (!App.state) return;
+    wikiSyncTheme(viewKey);   /* 主题联动：史图清新/白模 -> light，仿卫星/柯本/正射 -> dark */
     if (viewKey === 'sat' || viewKey === 'hypso' || viewKey === 'clay') {
       App.viewKey = viewKey;
       App.webglParams.styleMode = styleIndexForView(viewKey);
@@ -4174,10 +4428,12 @@
       // WebGL2 unsupported (or controller failed): silent fallback to baked tiles
       setLayer(bakedFallbackLayer(viewKey), { silent: true, keepViewKey: true });
       syncWebglControls();
+      wikiSyncTheme(viewKey);
       return;
     }
     if (viewKey === 'climate' || viewKey === 'terray') {
       setLayer(viewKey);
+      wikiSyncTheme(viewKey);
       return;
     }
   }
@@ -4809,6 +5065,12 @@
     if (labelsDragMove(e)) return;
     var p = mousePos(e);
     App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
+    // 浏览模式下悬停已绑定词条的地名 -> 手型光标
+    var hp = wikiHoverPlace(p.x, p.y);
+    if (!!hp !== !!App.wikiHoverPlace) {
+      App.wikiHoverPlace = !!hp;
+      updateCursor();
+    }
     var d = App.drag;
     if (d) {
       if (!App.interactLoopActive) startInteractionLoop();
@@ -5264,6 +5526,9 @@
   }
   function openShortcuts() { openModal('modalShortcuts'); }
   function handleEscapeKey() {
+    // Wiki 优先级链：Wiki确认框 > Wiki编辑器 > 目录抽屉 > 资料库 > 百科浮卡 > 其余模式
+    if (wikiHas('hasConfirm')) { Wiki.handleEsc(); return; }
+    if (wikiHas('hasEditor')) { Wiki.handleEsc(); return; }
     // fixed recovery priority: modal > river draft > current floating card / settings > browse mode
     var modalEl = document.querySelector('.modal-overlay.open');
     if (modalEl) { closeModal(modalEl.id); return; }
@@ -5272,6 +5537,8 @@
     if (App.sm && App.sm.getTransient() === 'dragging') { cancelActiveDragSilently(); return; }
     if (App.settingsOpen) { closeSettings(); return; }
     if ($('projectMenu') && $('projectMenu').classList.contains('open')) { closeProjectMenu(); return; }
+    if (wikiHas('hasWiki')) { Wiki.handleEsc(); return; }
+    if (wikiHas('hasCard')) { Wiki.handleEsc(); return; }
     if ($('layerPill') && $('layerPill').classList.contains('overflow-open')) {
       $('layerPill').classList.remove('overflow-open');
       if ($('btnPillOverflow')) $('btnPillOverflow').setAttribute('aria-expanded', 'false');
@@ -5292,6 +5559,11 @@
     var lower = String(key || '').toLowerCase();
     var modalOpen = !!document.querySelector('.modal-overlay.open');
     if (isField) {
+      // Wiki 搜索框 / 长文输入：严格禁止 1–5 / Tab / Space / F 等全局快捷键；Esc 交回 Wiki 链
+      if (wikiHas('isInputFocused')) {
+        if (key === 'Escape') { e.preventDefault(); handleEscapeKey(); }
+        return;
+      }
       // strict: global shortcuts are fully disabled while typing; Esc may dismiss an open modal
       if (key === 'Escape' && modalOpen) { e.preventDefault(); closeTopModal(); }
       return;
@@ -5386,9 +5658,20 @@
       }
       if (!App.state) return;
       var cp = mousePos(e);
+      var lhit = labelsHitAt(cp.x, cp.y);
+      // 命中已绑定词条的地名：仅「✋ 浏览查看」模式弹出第一级百科浮卡（编辑模式严禁误弹）
+      if (lhit && App.mode === 'pan') {
+        var wplace = wikiPlaceForLabel(lhit);
+        if (wplace) {
+          if (App.panMoved) { App.panMoved = false; return; }
+          wikiOpenCard(wplace, cp.x, cp.y);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
       // 命中已有标注 -> 就地弹出轻巧行内编辑卡（点 / 双击皆可）
       if (!(App.labels.drawing && App.labels.drawing.active)) {
-        var lhit = labelsHitAt(cp.x, cp.y);
         if (lhit) {
           if (App.panMoved) { App.panMoved = false; return; }
           openLabelEditor(lhit, cp.x, cp.y);
@@ -5396,6 +5679,13 @@
           e.stopPropagation();
           return;
         }
+      }
+      // 浮卡打开时点击空白地面 -> 关卡并切回「当前探查」
+      if (wikiHas('hasCard')) {
+        Wiki.closeCard();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
       }
       if (App.mode !== 'pan') return;
       if (App.panMoved) { App.panMoved = false; return; }
@@ -6004,6 +6294,21 @@
         requestRender();
         return { scale: s, zoom: zoom, lon: lon, lat: lat };
       },
+      getLabelBounds: function () {
+        var layer = App.labels.layer;
+        if (!layer || typeof layer.acceptedBounds !== 'function') return [];
+        var list = layer.labels || [];
+        return layer.acceptedBounds().map(function (b) {
+          var t = '';
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === b.id) { t = list[i].text || ''; break; }
+          }
+          return { id: b.id, text: t, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
+        });
+      },
+      getCamera: function () {
+        return { scale: App.view.scale, offX: App.view.offX, offY: App.view.offY };
+      },
       getLabels: function () {
         var layer = App.labels.layer;
         return {
@@ -6044,6 +6349,23 @@
       exportPngDataUrl: function () { return exportCurrentViewPng(); },
       exportPngDataUrlAsync: function () { return exportCurrentViewPngAsync(); },
       toggleLabelsPanel: toggleLabelsPanel,
+      openWikiLibrary: function () { if (!Wiki) return false; Wiki.openWiki(); return true; },
+      openWikiCard: function (id) { var p = wikiPlaceById(id); return p ? wikiOpenCard(p) : false; },
+      closeWiki: function () { if (!Wiki) return false; Wiki.closeAll(); return true; },
+      getWikiState: function () {
+        return {
+          loaded: !!Wiki,
+          open: wikiHas('isOpen'),
+          card: wikiHas('hasCard'),
+          library: wikiHas('hasWiki'),
+          editor: wikiHas('hasEditor'),
+          places: wikiPlaces().length,
+          animating: !!App.wikiAnim
+        };
+      },
+      getWikiPlaces: function () { return wikiPlaces(); },
+      setWikiPlaces: function (list) { if (Wiki) Wiki.setPlaces(list || []); },
+      wikiLocate: function (id) { var p = wikiPlaceById(id); if (p) wikiLocate(p); },
       getPerf: function () {
         return {
           overlayRenders: App.debug.overlayRenders || 0,
