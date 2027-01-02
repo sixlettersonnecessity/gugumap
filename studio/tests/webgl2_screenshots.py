@@ -214,8 +214,8 @@ def _check_defaults_and_ui(page, info):
         got = float(params.get(key))
         if abs(got - want) > 1e-6:
             raise RuntimeError("default param %s expected %r, got %r (params=%r)" % (key, want, got, params))
-    if wg.get("materials") != 7 or not wg.get("materials_ok"):
-        raise RuntimeError("expected 7 materials, got %r ok=%r" % (wg.get("materials"), wg.get("materials_ok")))
+    if (wg.get("materials") or 0) < 7 or not wg.get("materials_ok"):
+        raise RuntimeError("expected >=7 materials, got %r ok=%r" % (wg.get("materials"), wg.get("materials_ok")))
     if not wg.get("has_climate"):
         raise RuntimeError("terra_nova has no climate output; run /api/climate/recompute first")
     hs = wg.get("human_stats") or {}

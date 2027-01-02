@@ -440,6 +440,17 @@ def build_material(mat, raw_img):
 
 
 def write_sources_md(out_dir, results, manifest):
+    # If the library also holds sets written by another material script, let
+    # that script generate one unified SOURCES.md for the whole library.
+    mine = set(m["id"] for m in MATERIALS)
+    foreign = [m for m in (manifest.get("materials") or []) if m.get("id") not in mine]
+    if foreign:
+        try:
+            import prepare_polish_materials as ppm
+            ppm.write_sources_md(out_dir, manifest)
+            return
+        except Exception:
+            pass
     lines = []
     lines.append("# 微材质来源与署名（SOURCES）")
     lines.append("")
@@ -538,7 +549,6 @@ def main():
         return 1
 
     mats = []
-    total = 0
     for m, r in zip(MATERIALS, results):
         if not r.get("ok"):
             continue
@@ -547,7 +557,37 @@ def main():
         item["attribution"] = ATTRIBUTION
         item["license"] = SOURCE_LICENSE
         mats.append(item)
-        total += (out_dir / item["albedo"]).stat().st_size + (out_dir / item["micro_height"]).stat().st_size
+
+    # Keep material sets that this script does not own (e.g. the
+    # XUZHI-ART-POLISH-001 sets written by prepare_polish_materials.py), so a
+    # re-run of this script never drops them from the library.
+    man_path = out_dir / "manifest.json"
+    prev = {}
+    if man_path.exists():
+        try:
+            prev = json.loads(man_path.read_text(encoding="utf-8"))
+        except Exception:
+            prev = {}
+    mine = set(m["id"] for m in MATERIALS)
+    foreign = [m for m in prev.get("materials", []) if m.get("id") not in mine]
+    built = set(item["id"] for item in mats)
+    stale = []
+    for old in prev.get("materials", []):
+        oid = old.get("id")
+        if oid in mine and oid not in built:
+            try:
+                if ((out_dir / old["albedo"]).exists() and
+                        (out_dir / old["micro_height"]).exists()):
+                    stale.append(old)
+            except Exception:
+                pass
+    mats.extend(stale)
+    mats.extend(foreign)
+
+    total = 0
+    for item in mats:
+        for key in ("albedo", "micro_height"):
+            total += (out_dir / item[key]).stat().st_size
     manifest = {
         "schema": "geoeditor-webgl-materials-v1.0",
         "license": SOURCE_LICENSE,
@@ -557,7 +597,11 @@ def main():
         "materials": mats,
         "total_bytes": int(total),
     }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    # carry over extra top-level keys written by other material scripts
+    for k, v in prev.items():
+        if k not in manifest and k != "materials":
+            manifest[k] = v
+    man_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     write_sources_md(out_dir, [r for r in results if r.get("ok")], manifest)
     print("完成：%d 组材质，总大小 %.2f MB -> %s" % (len(mats), total / 1048576.0, out_dir), flush=True)
     return 0

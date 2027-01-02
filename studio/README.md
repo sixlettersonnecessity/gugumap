@@ -196,11 +196,12 @@ Terrain Diffusion 精炼插件：设置 `GEO_TERRAIN_DIFFUSION_DIR` 指向本地
 - 默认太阳方位角改为制图学黄金标准 315°（西北左上）、高度角压低至 20°；Fragment Shader 沿太阳方向 16 步 RG8 高度场光线步进，生成坡度空间柔和半影的跨谷长投影，背阴谷底保留冷石板蓝灰透光与薄雾，不压成死黑。
 - 宏观/微观法线解耦：micro_normal 克制至 0.44×，强化宏观山坡阴影（macroExag 132× × 宏观起伏对比）与 8 向双线性多半径山谷 AO；低谷叠加极轻冷蓝灰薄雾（≤0.12），1700m 以上高峰更通透。
 - 新增实时滑块：长投影强度（0–1.5，默认 1.00×）、宏观起伏对比（0.4–2.0，默认 1.00×），零延迟预览。
-- 第 7 组 512×512 无缝微材质 farmland_patchwork（前现代欧亚小块田垄/绿黄褐斑驳，EOX Sentinel-2 Cloudless 2016，CC BY 4.0，署名见 web/assets/materials/SOURCES.md，材质目录总大小约 5.7 MiB，7 组）。
+- 无缝微材质库共 11 组、整库统一 1024×1024（约 30.9 MiB）：7 组基础地形材质（原 512 母版经 LANCZOS 升采样，因 WebGL2 TEXTURE_2D_ARRAY 各层须同分辨率）+ 3 组 z=12 真实碎田样本（诺曼底 / 卢瓦尔林篱、托斯卡纳丘陵、川西林盘，EOX Sentinel-2 Cloudless 2016，CC BY 4.0）+ 1 组开源 Poly Haven farm_soil（CC0 1.0）；农田材质槽位（MATERIAL_IDS 第 7 槽）改用 normandy_hedgerow，其 micro_height 混入 28% CC0 耕土位移；完整署名与修改说明见 web/assets/materials/SOURCES.md，重建脚本：scripts/prepare_materials.py → scripts/prepare_polish_materials.py → scripts/prepare_art_polish_library.py。
 - 独立人文掩膜 human_landuse RGBA（R=耕地、G=城镇、B/A 保留）；按适宜度（低海拔平原、湿润、温暖、缓坡、近河）取局部峰值最多 22 座城镇（最小间距 2.2°），道路为陆上 Kruskal MST + 本地链路；双层 guard（纹理分辨率 + 降采样回原生分辨率后再次施加）保证 4,000m 以上雪山与陡坡零误铺（high_altitude_farm/town/human_pixels、steep_human_pixels 均为 0）。
-- UI [人文叠加（农田 / 城镇 / 道路）] 默认关闭（保持 100% 纯自然地理），开启时在低地河谷以 Hex-Tiling + Height-Blend 融合农田并切换 Canvas2D 人文图层；[按适宜度生成测试农田 / 城镇] 可换 seed 重新分布；Canvas2D 城镇/道路 LOD：远景小点 + 白描边地名，约 12× 以上绘制红陶瓦/深灰石街区块与柔和连城土路，可一键隐藏（与显示河网、洋流同列）。
+- UI [人文叠加（农田 / 城镇 / 道路）] 默认关闭（保持 100% 纯自然地理），开启时在低地河谷以 Hex-Tiling + Height-Blend 融合农田并切换 Canvas2D 人文图层；[按适宜度生成测试农田 / 城镇] 可换 seed 重新分布；Canvas2D 城镇/道路 LOD：远景小点 + 白描边地名，约 8× 以上绘制中世纪城邦矢量（城墙环 / 棱角堡垒 / 放射主街 / 红陶瓦与深石板街区多边形 + 淡东南投影，朝河一侧城墙贴合河道）与柔和连城土路，可一键隐藏（与显示河网、洋流同列）。
 - 服务端接口：/api/webgl/manifest（含 human_stamp / human_stats / human_vectors）、/api/webgl/human_landuse、POST /api/webgl/human/generate。
 - 新测试：tests/test_webgl_textures.py 增补 farmland_patchwork 色调/接缝、RGBA 人文掩膜与高海拔/陡坡零误铺、rebuild_human(seed=3) 等断言。
+- XUZHI-ART-POLISH-001（美化与交互升级）：① 新增顶层画布 #overlayTop（位于 cloudLayer 之上），地名与图标层改画在其上，云层不再遮挡标注，并修掉地图顶边约 5px 的云层裁剪横缝；② core/labels.py 默认过滤“手绘河 586”类机器编号河名与单字碎河名，collect_labels 以同名同位点（eps=1e-4）合并去重 bookmarks.json 与 labels.json；③ 地图上单击 / 双击任意文字或图标标注即弹出轻巧行内编辑卡（中文名 / 双语副标 / 预设 / 14 枚图标 / minZoom / 字号 / 拖动点位与弧线控制点 / 删除或隐藏），改完即时刷新画布；④ 农田材质槽位改用真实碎田（诺曼底林篱）并整库统一 1024×1024，接入既有 Hex-Tiling + Height-Blend；⑤ zoom ≥ 8 渲染确定性种子的中世纪城邦矢量（城墙 / 堡垒 / 放射主街 / 红陶瓦街区），远中景仍为 ATLAS_ICONS 古典图标。
 - 验收截图脚本（需先启动新服务；--old-base-url 指向 002 之前的渲染器 7689140 以生成修复前同机位对照；需 Playwright + 本机 Edge）：
 
       python tests/webgl2_screenshots.py --base-url http://127.0.0.1:8765 --old-base-url http://127.0.0.1:8766

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var MATERIAL_IDS = ['plains_fertile', 'forest_canopy', 'steppe_arid', 'rock_alpine', 'snow_ice', 'ocean_bed', 'farmland_patchwork'];
+  var MATERIAL_IDS = ['plains_fertile', 'forest_canopy', 'steppe_arid', 'rock_alpine', 'snow_ice', 'ocean_bed', 'normandy_hedgerow'];
   var texCacheSupport = null;
 
   function isSupported() {

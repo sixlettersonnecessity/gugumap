@@ -43,6 +43,10 @@ _AUTO_RIVER_NAME = re.compile(
 _PURE_NUMBER_NAME = re.compile(r"^\d+$")
 _GENERIC_NAME = re.compile(r"^(?:river|stream|riv|creek|tributary)\s*[\-_\.]?\s*\d+$",
                             re.IGNORECASE)
+#: "手绘河 586" 一类机器编号河名（用户未命名的自动草稿）
+_MACHINE_RIVER_NAME = re.compile(r"^\s*手绘\s*(?:河|水道|支流|干流|溪)?\s*[\d\-_\.·]*\d*\s*$")
+#: 单字碎河名（自动分叉产生的碎片）
+_SINGLE_CHAR_NAME = re.compile(r"^[\u4e00-\u9fff]$")
 
 
 def is_readable_river_name(name):
@@ -55,6 +59,10 @@ def is_readable_river_name(name):
     if _PURE_NUMBER_NAME.match(n):
         return False
     if _GENERIC_NAME.match(n):
+        return False
+    if _MACHINE_RIVER_NAME.match(n):
+        return False
+    if _SINGLE_CHAR_NAME.match(n):
         return False
     return True
 
@@ -105,6 +113,16 @@ def validate_label(rec):
     except (TypeError, ValueError):
         raise ValueError("label priority must be an integer")
     priority = max(0, min(100, priority))
+    # 字号倍率（可选）：缺失 = 用预设字号
+    has_size = "size" in rec
+    size = None
+    if has_size and rec.get("size") is not None:
+        try:
+            size = float(rec.get("size"))
+        except (TypeError, ValueError):
+            raise ValueError("label size must be a number")
+        if not math.isfinite(size) or not (0.5 <= size <= 3.0):
+            raise ValueError("label size out of range")
     raw_min_zoom = rec.get("min_zoom", rec.get("minZoom", 1))
     if raw_min_zoom is None:
         raw_min_zoom = 1
@@ -145,6 +163,8 @@ def validate_label(rec):
     }
     if has_icon:
         out["icon"] = icon
+    if has_size:
+        out["size"] = size
     return out
 
 
@@ -316,12 +336,37 @@ def derive_bookmark_labels(proj):
     return out
 
 
+def _same_place(a, b, eps=1e-4):
+    """同名且同位点（书签与手工标注互相重复）判定。"""
+    if str(a.get("text") or "") != str(b.get("text") or ""):
+        return False
+    pa = a.get("points") or []
+    pb = b.get("points") or []
+    if not pa or not pb or len(pa) != len(pb):
+        return False
+    for x, y in zip(pa, pb):
+        if abs(float(x["lon"]) - float(y["lon"])) > eps:
+            return False
+        if abs(float(x["lat"]) - float(y["lat"])) > eps:
+            return False
+    return True
+
+
 def collect_labels(proj):
-    """手动（labels.json）+ 自动（河流 / 书签）全量汇聚，按优先级降序。"""
+    """手动（labels.json）+ 自动（河流 / 书签）全量汇聚，按优先级降序。
+
+    同名同位点只保留一条（手工标注优先，可编辑）；机器编号河名默认不绘制。
+    """
     stored = read_labels(proj.path)
     manual = [l for l in stored if l.get("source") == "manual"]
     auto = derive_river_labels(proj) + derive_bookmark_labels(proj)
-    out = manual + auto
+    out = []
+    kept = []
+    for rec in manual + auto:
+        if any(_same_place(rec, k) for k in kept):
+            continue
+        kept.append(rec)
+        out.append(rec)
     out.sort(key=lambda l: (-int(l.get("priority") or 0), str(l.get("id"))))
     return out
 

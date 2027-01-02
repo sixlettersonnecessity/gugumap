@@ -191,7 +191,7 @@ body.frosted .modal-overlay{backdrop-filter:blur(8px);-webkit-backdrop-filter:bl
 #mapPanel{position:absolute;inset:0;width:100vw;height:100vh;border:0;border-radius:0;overflow:hidden;background:#141a24;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
 body.bright-basemap #mapPanel{box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 0 0 4px rgba(0,0,0,.52)}
 #map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-#glTerrain,#overlay2d,#cloudLayer{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#glTerrain,#overlay2d,#cloudLayer,#overlayTop{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 #cloudLayer{display:none}
 #cloudLayer.cloud-on{display:block}
 #glTerrain{display:none}
@@ -446,6 +446,23 @@ body.ui-hidden .ui-chrome,body.ui-hidden .ui-chrome *{pointer-events:none!import
 .bookmark-item .bm-coord{color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
 .bookmark-item .bm-del{border:none;background:transparent;color:#7d8fa1;font-size:13px;line-height:1;cursor:pointer;padding:0 3px}
 .bookmark-item .bm-del:hover{color:#e08a8a}
+
+/* ---- 地图就地编辑卡 (XUZHI-ART-POLISH-001) ---- */
+.label-edit-card{position:absolute;z-index:64;width:272px;padding:9px 10px 8px;border-radius:12px;display:flex;flex-direction:column;gap:6px;pointer-events:auto;background:rgba(16,22,32,.95);border:1px solid rgba(217,180,108,.34);box-shadow:0 14px 34px rgba(0,0,0,.55)}
+.label-edit-card.hidden{display:none!important}
+.label-edit-card .lec-head{font-size:10.5px;color:var(--gold2);letter-spacing:.4px}
+.label-edit-card input[type=text]{width:100%;font-size:11.5px;padding:4px 7px;border-radius:7px;border:1px solid rgba(255,255,255,.16);background:#0e141d;color:#e2ebf3}
+.label-edit-card select{font-size:11px;padding:4px 5px;border-radius:7px;border:1px solid rgba(255,255,255,.16);background:#101720;color:#d7e2ec}
+.label-edit-card .lec-row{display:flex;gap:5px;align-items:center}
+.label-edit-card .lec-row select{flex:1 1 0;min-width:0}
+.label-edit-card .lec-row label{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--muted)}
+.label-edit-card .lec-row input[type=number]{width:52px;font-size:10.5px;padding:3px 4px;border-radius:6px;border:1px solid rgba(255,255,255,.14);background:#0e141d;color:#dfe8f0}
+.label-edit-card .lec-row input[type=range]{width:92px}
+.label-edit-card .lec-actions{display:flex;flex-wrap:wrap;gap:4px}
+.label-edit-card .lec-actions button{font-size:10px;padding:3px 7px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:#18202c;color:#cddaE7;cursor:pointer;white-space:nowrap}
+.label-edit-card .lec-actions button:hover{border-color:rgba(217,180,108,.5);color:#f0e6cf}
+.label-edit-card .lec-actions button.primary{background:rgba(217,180,108,.2);color:var(--gold2)}
+.label-edit-card .lec-hint{font-size:9.5px;color:var(--muted)}
 
 /* ---- 古典舆图图标与装饰 (XUZHI-ICONS-001) ---- */
 #compassRose{width:48px;height:48px}

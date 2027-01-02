@@ -11,7 +11,7 @@
       "desc": "温带冲积平原、牧场与农田斑驳肌理",
       "albedo": "plains_fertile_albedo.png",
       "micro_height": "plains_fertile_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 11,
@@ -32,7 +32,7 @@
       "desc": "湿润森林深层微冠层（树冠颗粒与林隙）",
       "albedo": "forest_canopy_albedo.png",
       "micro_height": "forest_canopy_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 12,
@@ -53,7 +53,7 @@
       "desc": "干旱草原、暖赭黄土与冲积砂砾",
       "albedo": "steppe_arid_albedo.png",
       "micro_height": "steppe_arid_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 11,
@@ -74,7 +74,7 @@
       "desc": "高山花岗岩峭壁、岩脊与深凉灰褐碎石",
       "albedo": "rock_alpine_albedo.png",
       "micro_height": "rock_alpine_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 12,
@@ -95,7 +95,7 @@
       "desc": "高明度低饱和积雪与微风雪纹",
       "albedo": "snow_ice_albedo.png",
       "micro_height": "snow_ice_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 11,
@@ -116,7 +116,7 @@
       "desc": "深海沉积与玄武岩洋底微纹（叠加深海藏青与大陆架）",
       "albedo": "ocean_bed_albedo.png",
       "micro_height": "ocean_bed_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 11,
@@ -137,7 +137,7 @@
       "desc": "欧亚古镇小块不规则田垄：绿 / 黄 / 褐斑驳拼布（避免现代北美机械正方格）",
       "albedo": "farmland_patchwork_albedo.png",
       "micro_height": "farmland_patchwork_micro_height.png",
-      "size": 512,
+      "size": 1024,
       "source": {
         "layer": "s2cloudless_3857",
         "zoom": 12,
@@ -151,7 +151,92 @@
       ],
       "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
       "license": "CC BY 4.0"
+    },
+    {
+      "id": "normandy_hedgerow",
+      "name": "诺曼底 / 卢瓦尔河谷碎田林篱",
+      "desc": "前现代小地块 + 树篱分割的法国诺曼底犁谷碎田拼布（绿 / 褐 / 麦黄小地块）；micro_height 混入 CC0 耕土位移 28%，叠加田垄 / 土路微细节",
+      "albedo": "normandy_hedgerow_albedo.png",
+      "micro_height": "normandy_hedgerow_micro_height.png",
+      "size": 1024,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 12,
+        "lon": -0.45,
+        "lat": 49.15
+      },
+      "mean_rgb": [
+        65.1,
+        84.9,
+        58.7
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)；micro_height 混入 Poly Haven - farm_soil (https://polyhaven.com/a/farm_soil), CC0 1.0 位移（28%%）",
+      "license": "CC BY 4.0 / CC0 1.0"
+    },
+    {
+      "id": "tuscany_hills",
+      "name": "托斯卡纳丘陵葡萄园 / 橄榄园碎块",
+      "desc": "意大利托斯卡纳缓丘上的葡萄园、橄榄园与休耕地小块拼布（暖赭 + 橄榄绿）",
+      "albedo": "tuscany_hills_albedo.png",
+      "micro_height": "tuscany_hills_micro_height.png",
+      "size": 1024,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 12,
+        "lon": 11.35,
+        "lat": 43.3
+      },
+      "mean_rgb": [
+        83.1,
+        88.6,
+        52.1
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
+    },
+    {
+      "id": "cc0_tilled_soil",
+      "name": "开源 CC0 耕土 / 田垄瓦面",
+      "desc": "CC0 开源无缝耕土纹理（田垄 / 瓦面）与真实位移高度，用于聚落地面细节",
+      "albedo": "cc0_tilled_soil_albedo.png",
+      "micro_height": "cc0_tilled_soil_micro_height.png",
+      "size": 1024,
+      "source": {
+        "layer": "polyhaven_1k",
+        "zoom": null,
+        "lon": null,
+        "lat": null
+      },
+      "mean_rgb": [
+        97.8,
+        65.4,
+        33.8
+      ],
+      "attribution": "Poly Haven - farm_soil (https://polyhaven.com/a/farm_soil), CC0 1.0",
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "sichuan_linpan",
+      "name": "川西林盘 / 成都平原林盘农区",
+      "desc": "成都平原川西林盘：树丛圆盘 + 稻田 + 灰瓦农舍肌理",
+      "albedo": "sichuan_linpan_albedo.png",
+      "micro_height": "sichuan_linpan_micro_height.png",
+      "size": 1024,
+      "source": {
+        "layer": "s2cloudless_3857",
+        "zoom": 12,
+        "lon": 103.65,
+        "lat": 30.7
+      },
+      "mean_rgb": [
+        75.4,
+        114.0,
+        98.4
+      ],
+      "attribution": "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)",
+      "license": "CC BY 4.0"
     }
   ],
-  "total_bytes": 5972480
+  "total_bytes": 32359714,
+  "license_note": "混合许可：10 组 EOX Sentinel-2 cloudless 2016 派生材质为 CC BY 4.0；1 组开源 CC0 材质为 CC0 1.0。逐组许可见 materials[].license。"
 }

@@ -37,7 +37,7 @@ def test_cloud_canvas_and_controls_are_wired():
     css = _read("styles.css")
     assert "#cloudLayer" in css
     assert "#cloudLayer,#glTerrain" not in css  # 云层默认隐藏
-    m = re.search(r"#glTerrain,#overlay2d,#cloudLayer\{([^}]*)\}", css)
+    m = re.search(r"#glTerrain,#overlay2d,#cloudLayer(?:,#overlayTop)?\{([^}]*)\}", css)
     assert m and "pointer-events:none" in m.group(1)
 
 

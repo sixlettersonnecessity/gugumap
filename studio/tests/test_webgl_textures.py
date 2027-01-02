@@ -17,7 +17,7 @@ MATERIAL_IDS = [
     "rock_alpine",
     "snow_ice",
     "ocean_bed",
-    "farmland_patchwork",
+    "normandy_hedgerow",
 ]
 
 
@@ -92,12 +92,14 @@ def test_materials_manifest_and_attribution():
     assert man["source_url"].startswith("https://tiles.maps.eox.at/")
 
     mats = {m["id"]: m for m in man["materials"]}
-    assert set(mats.keys()) == set(MATERIAL_IDS)
-    assert len(man["materials"]) == 7
+    assert set(MATERIAL_IDS).issubset(set(mats.keys()))
+    assert {"normandy_hedgerow", "tuscany_hills", "sichuan_linpan", "cc0_tilled_soil"} <= set(mats.keys())
+    assert len(man["materials"]) >= 7
 
     total_bytes = 0
     for mid in MATERIAL_IDS:
         m = mats[mid]
+        exp_size = int(m.get("size", 512))
         alb = mdir / m["albedo"]
         mic = mdir / m["micro_height"]
         assert alb.exists(), "missing albedo " + m["albedo"]
@@ -106,7 +108,7 @@ def test_materials_manifest_and_attribution():
         for p in (alb, mic):
             total_bytes += p.stat().st_size
             with Image.open(p) as im:
-                assert im.size == (512, 512), (p.name, im.size)
+                assert im.size == (exp_size, exp_size), (p.name, im.size)
                 allowed = ("RGB", "RGBA") if p is alb else ("L", "RGB", "RGBA")
                 assert im.mode in allowed, (p.name, im.mode)
                 arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
@@ -121,8 +123,8 @@ def test_materials_manifest_and_attribution():
             assert float(m[..., 1].std()) > 3.0, (mid, "normal X channel flat")
             assert float(m[..., 2].std()) > 3.0, (mid, "normal Y channel flat")
 
-    # total library size ~2-6 MB
-    assert 2.0 * 1024 * 1024 <= total_bytes <= 6.0 * 1024 * 1024, total_bytes
+    # total library size (11 groups, 1024x1024 each)
+    assert 2.0 * 1024 * 1024 <= total_bytes <= 64.0 * 1024 * 1024, total_bytes
 
     # snow_ice must be bright & near-neutral (no dirty grey snow source)
     with Image.open(mdir / mats["snow_ice"]["albedo"]) as im:
@@ -130,8 +132,8 @@ def test_materials_manifest_and_attribution():
     assert snow.mean() > 200.0, snow.mean()
     assert (snow.max(axis=2).mean() - snow.min(axis=2).mean()) < 12.0
 
-    # farmland_patchwork: pre-modern patchwork (olive / ochre / earth) and tile-safe seams
-    with Image.open(mdir / mats["farmland_patchwork"]["albedo"]) as im:
+    # normandy_hedgerow: real pre-modern patchwork (hedges / olive / ochre) and tile-safe seams
+    with Image.open(mdir / mats["normandy_hedgerow"]["albedo"]) as im:
         farm = np.asarray(im.convert("RGB"), dtype=np.float32)
     assert farm.std() > 18.0, farm.std()
     assert farm[..., 0].mean() > farm[..., 2].mean(), "farmland should read warm/earthy, not cold"
@@ -215,7 +217,7 @@ def test_weights_packing_and_project_textures(make_world):
     assert m3["height_bytes"] == meta["height_bytes"]
 
     manifest = WT.load_materials_manifest()
-    assert manifest is not None and len(manifest["materials"]) == 7
+    assert manifest is not None and len(manifest["materials"]) >= 7
 
 
 def test_human_landuse_mask_suitability_and_guards(make_world):

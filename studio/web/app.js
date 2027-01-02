@@ -523,6 +523,8 @@
     App.canvasSize = { w: cw, h: ch, dpr: dpr };
     var cc = $('cloudLayer');
     if (cc) { cc.width = canvas.width; cc.height = canvas.height; }
+    var ot = $('overlayTop');
+    if (ot) { ot.width = canvas.width; ot.height = canvas.height; }
     if (App.glCtrl) App.glCtrl.setSize(cw, ch, dpr);
     requestRender();
   }
@@ -798,6 +800,129 @@
     var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
     return x - Math.floor(x);
   }
+  /* 中世纪城邦近景矢量（纯 Canvas2D，参考 Watabou/TownGeneratorOS 思路）：
+     确定性随机种子 -> 城墙环（含棱角堡垒）+ 放射主街 + 红陶瓦 / 深石板不规则街区 + 淡东南投影 */
+  /* 城镇最近河道方向（屏幕坐标单位向量）：城墙朝河一侧内缩，形成贴河形态 */
+  function townRiverAvoid(tw, p) {
+    var feats = (App.rivers && App.rivers.features) || [];
+    if (!feats.length) return null;
+    var lon0 = Number(tw && tw.lon) || 0, lat0 = Number(tw && tw.lat) || 0;
+    var best = null, bd = 1e18;
+    for (var i = 0; i < feats.length; i++) {
+      var co = (feats[i] && feats[i].geometry && feats[i].geometry.coordinates) || [];
+      for (var j = 0; j < co.length; j++) {
+        var lo = co[j][0], la = co[j][1];
+        var dlon = lo - lon0;
+        if (dlon > 180) dlon -= 360; else if (dlon < -180) dlon += 360;
+        var dlat = la - lat0;
+        var dd = dlon * dlon + dlat * dlat;
+        if (dd < bd) { bd = dd; best = [lo, la]; }
+      }
+    }
+    if (!best) return null;
+    var sp = lonLatToScreen(best[0], best[1]);
+    var dx = sp.x - p.x, dy = sp.y - p.y;
+    var len = Math.hypot(dx, dy) || 1;
+    return { dx: dx / len, dy: dy / len, deg: Math.sqrt(bd) };
+  }
+  function drawTownCity(ctx, tw, p, rad, seed) {
+    if (rad < 5) return;
+    rad = Math.max(17, rad);          // 微型城邦保底尺度（放大后仍可读）
+    var k = 0;
+    var R = function () { k += 1; return _rand01(seed + k * 7.317); };
+    var big = rad >= 22;
+    var nWall = 9 + Math.floor(R() * 5);
+    var riv = townRiverAvoid(tw, p);
+    var wall = [];
+    for (var i = 0; i < nWall; i++) {
+      var a = (i / nWall) * Math.PI * 2 + (R() - 0.5) * 0.26;
+      var rr = rad * (0.88 + R() * 0.22);
+      if (riv) {
+        /* 城墙贴河：朝河一侧的顶点内缩成折角 */
+        var va = Math.atan2(Math.sin(a) * 0.86, Math.cos(a));
+        var ra = Math.atan2(riv.dy, riv.dx);
+        var diff = Math.abs(((va - ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        if (diff < 0.75) rr *= 0.80;
+      }
+      wall.push({ x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr * 0.86 });
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(wall[0].x, wall[0].y);
+    for (var w1 = 1; w1 < wall.length; w1++) ctx.lineTo(wall[w1].x, wall[w1].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(122, 104, 80, 0.30)';
+    ctx.fill();
+    /* 放射主街 */
+    var nSt = 4 + Math.floor(R() * 3);
+    for (var s2 = 0; s2 < nSt; s2++) {
+      var a3 = R() * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + Math.cos(a3) * rad * 0.92, p.y + Math.sin(a3) * rad * 0.80);
+      ctx.strokeStyle = 'rgba(228, 212, 180, 0.34)';
+      ctx.lineWidth = Math.max(1.1, rad * 0.055);
+      ctx.stroke();
+    }
+    /* 街区：红陶瓦 / 深石板不规则多边形 */
+    var nBlocks = Math.round(16 + rad * 1.4);
+    for (var b = 0; b < nBlocks; b++) {
+      var a2 = R() * Math.PI * 2;
+      var rr2 = Math.sqrt(R()) * rad * 0.84;
+      var bx = p.x + Math.cos(a2) * rr2;
+      var by = p.y + Math.sin(a2) * rr2 * 0.86;
+      var bw = rad * (0.13 + R() * 0.19);
+      var bh = bw * (0.55 + R() * 0.5);
+      var rot = R() * Math.PI;
+      var nv = 4 + Math.floor(R() * 3);
+      var poly = [];
+      for (var v = 0; v < nv; v++) {
+        var va = rot + (v / nv) * Math.PI * 2;
+        var vr = 0.62 + R() * 0.5;
+        poly.push({ x: bx + Math.cos(va) * bw * 0.5 * vr, y: by + Math.sin(va) * bh * 0.5 * vr });
+      }
+      var tile = R();
+      var body = tile < 0.60 ? 'rgb(150, 86, 64)' : (tile < 0.86 ? 'rgb(124, 70, 56)' : 'rgb(74, 74, 84)');
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x + 1.4, poly[0].y + 2.2);
+      for (var q = 1; q < poly.length; q++) ctx.lineTo(poly[q].x + 1.4, poly[q].y + 2.2);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(34, 24, 16, 0.26)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for (var q2 = 1; q2 < poly.length; q2++) ctx.lineTo(poly[q2].x, poly[q2].y);
+      ctx.closePath();
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = body;
+      ctx.fill();
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = 'rgba(46, 32, 22, 0.62)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    /* 城墙线 + 棱角堡垒 */
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(wall[0].x, wall[0].y);
+    for (var w2 = 1; w2 < wall.length; w2++) ctx.lineTo(wall[w2].x, wall[w2].y);
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(58, 42, 28, 0.78)';
+    ctx.lineWidth = Math.max(1, rad * 0.035);
+    ctx.stroke();
+    if (big) {
+      for (var t2 = 0; t2 < wall.length; t2 += 2) {
+        var wt = wall[t2];
+        var ts = Math.max(2.4, rad * 0.14);
+        ctx.fillStyle = 'rgba(92, 74, 52, 0.92)';
+        ctx.fillRect(wt.x - ts * 0.5, wt.y - ts * 0.5, ts, ts);
+        ctx.strokeStyle = 'rgba(46, 32, 22, 0.8)';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(wt.x - ts * 0.5, wt.y - ts * 0.5, ts, ts);
+      }
+    }
+    ctx.restore();
+  }
   function drawHumanVectors(ctx) {
     if (!App.showHuman || !App.state) return;
     if (Math.round(Number(App.webglParams.styleMode || 0)) === 2) return;
@@ -808,7 +933,7 @@
     var s = App.view.scale;
     var fit = getFitScale();
     var zoom = fit > 1e-6 ? s / fit : 1;
-    var near = zoom >= 11.95;
+    var near = zoom >= 8;
     var pxPerCell = (App.state && App.state.width) ? (s / App.state.width) : (s / 1024);
     var worldH = s * worldAspect();
     ctx.save();
@@ -866,31 +991,7 @@
       } else {
         var rad = Math.max(6.0, Math.min(52.0, (tw.radius_cells || 1) * pxPerCell * 0.95));
         var seed = _hashStr(tw.id + '|' + tw.name);
-        var nBlocks = 7 + (Math.floor((tw.radius_cells || 1) * 5) % 8);
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y, rad * 1.14, rad * 0.92, (t % 5) * 0.37, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(118, 96, 76, 0.18)';
-        ctx.fill();
-        for (var b = 0; b < nBlocks; b++) {
-          var a1 = _rand01(seed + b * 7.13) * Math.PI * 2;
-          var rr = Math.sqrt(_rand01(seed + 17 + b * 3.7)) * rad * 0.84;
-          var bx = p.x + Math.cos(a1) * rr;
-          var by = p.y + Math.sin(a1) * rr * 0.78;
-          var bw = Math.max(2.4, rad * (0.19 + 0.22 * _rand01(seed + 31 + b * 1.9)));
-          var bh = Math.max(1.8, bw * (0.48 + 0.34 * _rand01(seed + 43 + b * 2.3)));
-          var rot = _rand01(seed + 53 + b * 4.1) * Math.PI;
-          ctx.save();
-          ctx.translate(bx, by);
-          ctx.rotate(rot);
-          ctx.fillStyle = palette[Math.floor(_rand01(seed + 61 + b * 2.7) * palette.length)];
-          ctx.globalAlpha = 0.78;
-          ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
-          ctx.globalAlpha = 0.9;
-          ctx.strokeStyle = 'rgba(38, 27, 20, 0.62)';
-          ctx.lineWidth = 0.9;
-          ctx.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
-          ctx.restore();
-        }
+        drawTownCity(ctx, tw, p, rad, seed);
       }
       ctx.save();
       ctx.font = (near ? '600 12px' : '12px') + ' "Segoe UI", "Microsoft YaHei", sans-serif';
@@ -1102,10 +1203,20 @@
     drawRiverNodes(ctx);
     drawDragPreview(ctx);
     drawBrushCursor(ctx);
-    // 弧形地名标注：顶层 Canvas2D 叠加层（地形 / 河流 / 洋流之上，UI 浮卡之下）
-    if (App.labels.enabled && labelsTarget() === 'overlay') labelsDrawOverlay(false);
+    // 顶层画布（云层之上）：弧形地名标注 + 古典图标（云不挡地名）
+    var topCtx = null;
+    var topCv = $('overlayTop');
+    if (topCv && (App.labels.enabled || App.showHuman)) {
+      topCtx = topCv.getContext('2d');
+      if (topCtx) {
+        var tdpr = App.canvasSize.dpr || 1;
+        topCtx.setTransform(tdpr, 0, 0, tdpr, 0, 0);
+        topCtx.clearRect(0, 0, App.canvasSize.w, App.canvasSize.h);
+      }
+    }
+    if (App.labels.enabled && labelsTarget() === 'overlay') labelsDrawOverlay(false, topCtx);
     // 人文城镇古典图标：绘于地名标注之后，按当前帧标注矩形避让（不与弯曲地名叠糊）
-    if (App.showHuman) drawHumanIcons(ctx);
+    if (App.showHuman) drawHumanIcons(topCtx);
     // DOM 装饰（指南针玫瑰 / 菱形分割线）：主题切换时自动换用对应配色
     iconsApplyDecor();
     labelsAfterDraw();
@@ -1229,7 +1340,7 @@
         body += '<div class="lgRow"><span class="sw" style="background:#6d7478"></span><span class="lgName">高山花岗岩（rock_alpine）</span></div>';
         body += '<div class="lgRow"><span class="sw" style="background:#f4f8fb"></span><span class="lgName">积雪 / 风雪纹（snow_ice）</span></div>';
         if (App.showHuman) {
-          body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田拼布（farmland_patchwork · 仅适宜河谷）</span></div>';
+          body += '<div class="lgRow"><span class="sw" style="background:#b08a4f"></span><span class="lgName">人文农田真实碎田（诺曼底林篱 EOX · 仅适宜河谷）</span></div>';
         }
       }
       body += '<div class="lgDesc">太阳方位角 ' + Math.round(App.webglParams.sunAzimuth) + '° · 高度角 ' +
@@ -2325,6 +2436,23 @@
       ctx.clip();
     }
     layer.draw(ctx, App.canvasSize.w, App.canvasSize.h, cam);
+    // 世界边缘羽化：消除矩形裁剪硬边（地图顶边约 5px 处的云层横缝）
+    if (st) {
+      var ws2 = App.view.scale, wh2 = ws2 * (st.height / st.width);
+      var fade = 12;
+      ctx.globalCompositeOperation = 'destination-out';
+      var gTop = ctx.createLinearGradient(0, App.view.offY, 0, App.view.offY + fade);
+      gTop.addColorStop(0, 'rgba(0,0,0,1)');
+      gTop.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gTop;
+      ctx.fillRect(App.view.offX, App.view.offY, ws2, fade);
+      var gBot = ctx.createLinearGradient(0, App.view.offY + wh2 - fade, 0, App.view.offY + wh2);
+      gBot.addColorStop(0, 'rgba(0,0,0,0)');
+      gBot.addColorStop(1, 'rgba(0,0,0,1)');
+      ctx.fillStyle = gBot;
+      ctx.fillRect(App.view.offX, App.view.offY + wh2 - fade, ws2, fade);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // 云雾开启时标注画在云层之上：避免云雾遮挡高优先级城市名
     if (App.labels.enabled && labelsTarget() === 'cloud') labelsDrawCloud(false);
     if (st) ctx.restore();
@@ -2587,7 +2715,7 @@
     var s = App.view.scale;
     var fit = getFitScale();
     var zoom = fit > 1e-6 ? s / fit : 1;
-    if (zoom >= 11.95) return;              // 近景用街区肌理，无需图标
+    if (zoom >= 8) return;                   // 近景交给城邦矢量肌理，无需图标
     var theme = iconsTheme();
     var px = iconPx();
     var bounds = labelBoundsSafe();
@@ -2652,6 +2780,7 @@
     var items = App.labels.items || [];
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
+      if (labelsHidden()[it.id]) continue;
       var pts = (it && it.points) || [];
       var clean = [];
       for (var j = 0; j < pts.length; j++) {
@@ -2681,6 +2810,7 @@
           priority: Number(it.priority) || 0,
           minZoom: Number(it.min_zoom) || 1,
           icon: labelIconOf(it),
+          size: (it.size === undefined || it.size === null) ? undefined : Number(it.size),
           points: w
         });
       }
@@ -2714,14 +2844,20 @@
   }
   /* 目标画布：云雾开启时标注画在云层之上（不遮挡高优先级城名），否则画在顶层 Canvas2D 叠加层 */
   function labelsTarget() {
-    return cloudVisible() ? 'cloud' : 'overlay';
+    /* 标注与图标恒画在云层之上的顶层画布：云飘在地名之下，绝不遮挡高优先级城名 */
+    return 'overlay';
   }
-  function labelsDrawOverlay(instant) {
+  function labelsDrawOverlay(instant, ctx0) {
     if (!App.labels.enabled || App.labels.suppress) return;
-    var canvas = $('overlay2d');
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    var ctx = ctx0;
+    if (!ctx) {
+      var canvas = $('overlayTop') || $('overlay2d');
+      if (!canvas) return;
+      ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      var dpr0 = App.canvasSize.dpr || 1;
+      ctx.setTransform(dpr0, 0, 0, dpr0, 0, 0);
+    }
     var st = App.state;
     ctx.save();
     if (st) {
@@ -2775,7 +2911,257 @@
     };
     App.labels.raf = requestAnimationFrame(tick);
   }
+  /* ---------------- 地图就地编辑卡（XUZHI-ART-POLISH-001） ---------------- */
+  var LABEL_EDIT_PRESETS = [
+    ['empire', '帝国'], ['region', '行省 / 区域'], ['mountain', '山脉'],
+    ['river', '河流'], ['strait', '海峡'], ['city', '城市 / 城镇']
+  ];
+  function labelsHidden() {
+    if (!App.labels.hidden) App.labels.hidden = {};
+    return App.labels.hidden;
+  }
+  function labelsHitAt(sx, sy) {
+    var layer = App.labels.layer;
+    if (!layer || !App.labels.enabled) return null;
+    try { return layer.hitTest(sx, sy); } catch (e) { return null; }
+  }
+  function labelEditCard() {
+    var card = $('labelEditCard');
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'labelEditCard';
+      card.className = 'label-edit-card glass hidden';
+      card.setAttribute('data-testid', 'label-edit-card');
+      var host = $('map') && $('map').parentNode ? $('map').parentNode : document.body;
+      host.appendChild(card);
+    }
+    return card;
+  }
+  function closeLabelEditor() {
+    var card = $('labelEditCard');
+    if (card) card.classList.add('hidden');
+    if (App.labels.edit) App.labels.edit.mode = null;
+    requestRender();
+  }
+  function openLabelEditor(lab, sx, sy) {
+    if (!lab) return false;
+    var rawId = String(lab.id || '').split('#')[0];
+    var items = App.labels.items || [];
+    var rec = null;
+    for (var i = 0; i < items.length; i++) {
+      if (String(items[i].id) === rawId) { rec = items[i]; break; }
+    }
+    if (!rec) return false;
+    var card = labelEditCard();
+    var opts = '';
+    for (var p = 0; p < LABEL_EDIT_PRESETS.length; p++) {
+      opts += '<option value="' + LABEL_EDIT_PRESETS[p][0] + '">' + LABEL_EDIT_PRESETS[p][1] + '</option>';
+    }
+    var iopts = '<option value="auto">自动</option><option value="none">无图标</option>';
+    for (var k = 0; k < ATLAS_ICON_KEYS.length; k++) {
+      iopts += '<option value="' + ATLAS_ICON_KEYS[k] + '">' + (ATLAS_ICON_LABEL[ATLAS_ICON_KEYS[k]] || ATLAS_ICON_KEYS[k]) + '</option>';
+    }
+    var iconVal = Object.prototype.hasOwnProperty.call(rec, 'icon')
+      ? (rec.icon === null ? 'none' : String(rec.icon)) : 'auto';
+    card.innerHTML =
+      '<div class="lec-head">就地编辑 · ' + esc(rec.source || 'manual') + '</div>' +
+      '<input id="lecText" type="text" maxlength="32" placeholder="中文名" value="' + esc(rec.text || '') + '">' +
+      '<input id="lecSub" type="text" maxlength="32" placeholder="副标（英文 / 拉丁）" value="' + esc(rec.subtext || '') + '">' +
+      '<div class="lec-row"><select id="lecPreset">' + opts + '</select><select id="lecIcon">' + iopts + '</select></div>' +
+      '<div class="lec-row"><label>minZoom<input id="lecMinZoom" type="number" min="0.1" max="40" step="0.1" value="' + (rec.min_zoom || 1) + '"></label>' +
+      '<label>字号<input id="lecScale" type="range" min="0.6" max="1.8" step="0.05" value="' + (rec.size === undefined || rec.size === null ? 1 : rec.size) + '"></label></div>' +
+      '<div class="lec-actions"><button id="lecMove">移动点位</button><button id="lecVertex">顶点</button>' +
+      '<button id="lecHide">隐藏</button><button id="lecDelete">删除</button>' +
+      '<button id="lecSave" class="primary">保存</button><button id="lecClose">关闭</button></div>' +
+      '<div class="lec-hint" id="lecHint">改完即时刷新画布 · Esc 关闭</div>';
+    var panel = $('mapPanel');
+    var pw = panel ? panel.clientWidth : 0, ph = panel ? panel.clientHeight : 0;
+    var cw = 272, ch = 226;
+    card.style.left = Math.max(8, Math.min(Math.max(8, pw - cw - 8), sx - 26)) + 'px';
+    card.style.top = Math.max(8, Math.min(Math.max(8, ph - ch - 8), sy - 18)) + 'px';
+    card.classList.remove('hidden');
+    App.labels.edit = { id: rec.id, rec: rec, mode: null, rawId: rawId };
+    if (!App.labels.editEscBound) {
+      App.labels.editEscBound = true;
+      window.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') closeLabelEditor();
+      });
+    }
+    var ed = App.labels.edit;
+    var apply = function () {
+      var t = ($('lecText') || {}).value || '';
+      var s = ($('lecSub') || {}).value || '';
+      var pre = ($('lecPreset') || {}).value || rec.preset;
+      var ic = ($('lecIcon') || {}).value || 'auto';
+      var mz = parseFloat(($('lecMinZoom') || {}).value);
+      var sz = parseFloat(($('lecScale') || {}).value);
+      if (t.trim()) rec.text = t.trim();
+      rec.subtext = s.trim() || null;
+      rec.preset = pre;
+      if (ic === 'auto') delete rec.icon;
+      else if (ic === 'none') rec.icon = null;
+      else rec.icon = ic;
+      if (isFinite(mz)) rec.min_zoom = Math.max(0.1, Math.min(40, mz));
+      if (isFinite(sz)) rec.size = Math.max(0.6, Math.min(1.8, sz));
+      labelsRebuild();
+      requestRender();
+    };
+    ['lecText', 'lecSub', 'lecPreset', 'lecIcon', 'lecMinZoom', 'lecScale'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', apply);
+      el.addEventListener('change', apply);
+    });
+    if ($('lecMove')) $('lecMove').addEventListener('click', function () {
+      if (!rec.points || rec.points.length !== 1) { showToast('仅单点标注可移动点位', true); return; }
+      ed.mode = ed.mode === 'move' ? null : 'move';
+      showToast(ed.mode ? '移动模式：在地图上拖动该点位' : '已退出移动模式');
+      requestRender();
+    });
+    if ($('lecVertex')) $('lecVertex').addEventListener('click', function () {
+      if (!rec.points || rec.points.length < 2) { showToast('仅弧线标注可编辑顶点', true); return; }
+      ed.mode = ed.mode === 'vertex' ? null : 'vertex';
+      showToast(ed.mode ? '顶点模式：拖动地图上的控制点' : '已退出顶点模式');
+      requestRender();
+    });
+    if ($('lecHide')) $('lecHide').addEventListener('click', function () {
+      labelsHidden()[rec.id] = true;
+      closeLabelEditor();
+      labelsRebuild();
+      requestRender();
+      showToast('已隐藏该标注（本次会话）');
+    });
+    if ($('lecDelete')) $('lecDelete').addEventListener('click', function () { deleteLabelById(rec); });
+    if ($('lecSave')) $('lecSave').addEventListener('click', function () { saveLabelEdit(rec); });
+    if ($('lecClose')) $('lecClose').addEventListener('click', closeLabelEditor);
+    return true;
+  }
+  async function saveLabelEdit(rec) {
+    if (!rec || !App.state) return;
+    try {
+      if (rec.source === 'bookmark') {
+        var bid = String(rec.id).replace(/^bookmark__/, '');
+        await post('/api/bookmarks', { project: App.state.name, action: 'rename', id: bid, name: rec.text });
+        if (Object.prototype.hasOwnProperty.call(rec, 'icon') && rec.icon) {
+          await post('/api/bookmarks', { project: App.state.name, action: 'icon', id: bid, icon: rec.icon });
+        }
+        await loadBookmarks();
+        await labelsFetch();
+        showToast('书签已更新：' + rec.text);
+        return;
+      }
+      if (rec.source === 'auto_river') {
+        var man = (App.labels.manual || []).slice();
+        man.push({
+          id: 'manual_' + Date.now().toString(36),
+          text: rec.text, subtext: rec.subtext || null, preset: rec.preset || 'river',
+          priority: rec.priority || 60, min_zoom: rec.min_zoom || 1,
+          points: (rec.points || []).map(function (pt) { return { lon: pt.lon, lat: pt.lat }; })
+        });
+        await labelsPostManual(man);
+        showToast('已转为手工标注：' + rec.text);
+        return;
+      }
+      var list = (App.labels.manual || []).slice();
+      var payload = {
+        id: rec.id, text: rec.text, subtext: rec.subtext || null,
+        preset: rec.preset || 'region', priority: rec.priority || 55,
+        min_zoom: rec.min_zoom || 1,
+        points: (rec.points || []).map(function (pt) { return { lon: pt.lon, lat: pt.lat }; })
+      };
+      if (Object.prototype.hasOwnProperty.call(rec, 'icon')) payload.icon = rec.icon;
+      if (rec.size !== undefined && rec.size !== null) payload.size = rec.size;
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) { if (list[i].id === rec.id) { idx = i; break; } }
+      if (idx >= 0) list[idx] = payload; else list.push(payload);
+      await labelsPostManual(list);
+      showToast('标注已保存：' + rec.text);
+    } catch (e) {
+      showToast('保存失败：' + e.message, true);
+    }
+  }
+  async function deleteLabelById(rec) {
+    if (!rec || !App.state) return;
+    try {
+      if (rec.source === 'bookmark') {
+        await post('/api/bookmarks', { project: App.state.name, action: 'remove', id: String(rec.id).replace(/^bookmark__/, '') });
+        await loadBookmarks();
+        await labelsFetch();
+        showToast('书签已删除');
+        return;
+      }
+      if (rec.source === 'auto_river') {
+        labelsHidden()[rec.id] = true;
+        closeLabelEditor();
+        labelsRebuild();
+        requestRender();
+        showToast('已隐藏该自动河名');
+        return;
+      }
+      var list = (App.labels.manual || []).filter(function (l) { return l.id !== rec.id; });
+      await labelsPostManual(list);
+      closeLabelEditor();
+      showToast('标注已删除');
+    } catch (e) {
+      showToast('删除失败：' + e.message, true);
+    }
+  }
+  /* 拖动点位 / 弧线顶点：实时改写记录并重绘 */
+  function labelsDragMove(e) {
+    var ed = App.labels.edit;
+    if (!ed || !ed.mode) return false;
+    var rec = ed.rec;
+    if (!rec || !rec.points) return false;
+    var p = mousePos(e);
+    var ll = screenToLonLat(p.x, p.y);
+    var lon = Math.max(-180, Math.min(180, negLon(ll.lon)));
+    var lat = clampLat(ll.lat);
+    if (ed.mode === 'move' && rec.points.length === 1) {
+      rec.points[0] = { lon: Math.round(lon * 1e5) / 1e5, lat: Math.round(lat * 1e5) / 1e5 };
+      labelsRebuild();
+      requestRender();
+      return true;
+    }
+    if (ed.mode === 'vertex' && rec.points.length > 1) {
+      var bi = -1, bd = 1e9;
+      for (var i = 0; i < rec.points.length; i++) {
+        var sp = labelsProject(rec.points[i].lon, rec.points[i].lat);
+        var d = (sp.x - p.x) * (sp.x - p.x) + (sp.y - p.y) * (sp.y - p.y);
+        if (d < bd) { bd = d; bi = i; }
+      }
+      if (bi >= 0 && bd < 60 * 60) {
+        rec.points[bi] = { lon: Math.round(lon * 1e5) / 1e5, lat: Math.round(lat * 1e5) / 1e5 };
+        labelsRebuild();
+        requestRender();
+      }
+      return true;
+    }
+    return false;
+  }
+  function labelsDragEnd() {
+    var ed = App.labels.edit;
+    if (!ed || !ed.mode) return false;
+    ed.mode = null;
+    saveLabelEdit(ed.rec);
+    return true;
+  }
+  /* 顶点编辑手柄 */
+  function labelsDrawEditHandles(ctx) {
+    var ed = App.labels.edit;
+    if (!ed || ed.mode !== 'vertex' || !ed.rec || !ed.rec.points) return;
+    for (var i = 0; i < ed.rec.points.length; i++) {
+      var vp = labelsProject(ed.rec.points[i].lon, ed.rec.points[i].lat);
+      ctx.beginPath();
+      ctx.arc(vp.x, vp.y, 5, 0, 6.2832);
+      ctx.fillStyle = '#d9b46c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(16,22,30,.92)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+  }
   function labelsDrawPreview(ctx) {
+    labelsDrawEditHandles(ctx);
     var d = App.labels.drawing;
     if (!d || !d.points || !d.points.length) return;
     ctx.save();
@@ -3033,9 +3419,11 @@
     var out = document.createElement('canvas');
     out.width = ov.width; out.height = ov.height;
     var ctx = out.getContext('2d');
+    var tp = $('overlayTop');
     if (gl && gl.width && getComputedStyle(gl).display !== 'none') ctx.drawImage(gl, 0, 0);
     ctx.drawImage(ov, 0, 0);
     if (App.clouds.enabled && cl && getComputedStyle(cl).display !== 'none') ctx.drawImage(cl, 0, 0);
+    if (tp && tp.width && getComputedStyle(tp).display !== 'none') ctx.drawImage(tp, 0, 0);
     if (App.labels.enabled) {
       // 导出按目标 alpha 即时绘制（绝不截到半透明过渡帧）
       App.labels.suppress = false;
@@ -4351,6 +4739,7 @@
     }
   }
   function onMouseMove(e) {
+    if (labelsDragMove(e)) return;
     var p = mousePos(e);
     App.pointer.x = p.x; App.pointer.y = p.y; App.pointer.inside = true;
     var d = App.drag;
@@ -4407,6 +4796,7 @@
     scheduleHover(p.x, p.y);
   }
   function onMouseUp(e) {
+    if (labelsDragEnd()) return;
     var d = App.drag;
     if (!d) return;
     stopInteractionLoop();
@@ -4927,9 +5317,21 @@
         e.stopPropagation();
         return;
       }
-      if (!App.state || App.mode !== 'pan') return;
-      if (App.panMoved) { App.panMoved = false; return; }
+      if (!App.state) return;
       var cp = mousePos(e);
+      // 命中已有标注 -> 就地弹出轻巧行内编辑卡（点 / 双击皆可）
+      if (!(App.labels.drawing && App.labels.drawing.active)) {
+        var lhit = labelsHitAt(cp.x, cp.y);
+        if (lhit) {
+          if (App.panMoved) { App.panMoved = false; return; }
+          openLabelEditor(lhit, cp.x, cp.y);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+      if (App.mode !== 'pan') return;
+      if (App.panMoved) { App.panMoved = false; return; }
       if (!insideWorld(cp.x, cp.y)) return;
       var cll = screenToLonLat(cp.x, cp.y);
       pinAt(Math.max(-180, Math.min(180, negLon(cll.lon))), clampLat(cll.lat));
@@ -4938,6 +5340,13 @@
       if (App.labels.drawing && App.labels.drawing.active) return;
       if (!App.state) return;
       var p = mousePos(e);
+      var lhit2 = labelsHitAt(p.x, p.y);
+      if (lhit2) {
+        openLabelEditor(lhit2, p.x, p.y);
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       var ll = screenToLonLat(p.x, p.y);
       if ((App.mode === 'pan' || App.mode === 'human' || App.mode === 'override') && insideWorld(p.x, p.y)) {
         // zoom in around click
