@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 from core import climate as C
 from core import gallery as G
 from core import importers as I
+from core import labels as LABELS
 from core import project as P
 from core import render as R
 from core import runtime as RT
@@ -638,6 +639,12 @@ class Handler(BaseHTTPRequestHandler):
             proj = self._project_from_q()
             self._send_json(proj.load_bookmarks())
             return
+        if path == "/api/labels":
+            proj = self._project_from_q()
+            with PROJECT_LOCK:
+                out = LABELS.collect_labels(proj)
+            self._send_json({"ok": True, "labels": out})
+            return
         if path == "/api/soil":
             proj = self._project_from_q()
             st = SOIL.state(proj)
@@ -1205,6 +1212,16 @@ class Handler(BaseHTTPRequestHandler):
                         b["name"] = name
             proj.save_bookmarks(doc)
             self._send_json({"ok": True, "bookmarks": proj.load_bookmarks()})
+            return
+
+        if path == "/api/labels":
+            proj = self._project_from_body(body)
+            try:
+                with PROJECT_LOCK:
+                    out = LABELS.save_manual_labels(proj, body.get("labels") or [])
+            except ValueError as exc:
+                raise ApiError(str(exc), 400)
+            self._send_json({"ok": True, "labels": out})
             return
 
         if path == "/api/climate/recompute":

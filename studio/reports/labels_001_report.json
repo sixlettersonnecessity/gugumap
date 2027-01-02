@@ -1,0 +1,85 @@
+{
+  "task": "XUZHI-LABELS-001 · 千问《弧形弯曲地名与河山标注引擎》接入 studio（独立分支 feat/studio-curved-labels）",
+  "source": "D:\\TRPG\\格罗斯\\curved_labels_demo.html",
+  "extraction": "仅拆出 Catmull-Rom 平滑 / 弧长表 / 等弧长排字纯函数与 class CurvedLabelLayer；demo 的演示底图、右侧控制台、硬编码假地名一概未搬入；零外部依赖、纯离线、classic script（node --check 通过，无构建步骤）",
+  "new_file": [
+    "studio/web/curved_labels.js",
+    "studio/core/labels.py"
+  ],
+  "modified": [
+    "studio/web/index.html",
+    "studio/web/app.js",
+    "studio/web/styles.css",
+    "studio/server.py"
+  ],
+  "module_api": {
+    "export": "window.StudioCurvedLabels = { CurvedLabelLayer, catmullRom, arcTable, pointAt, PRESETS, VERSION }",
+    "adaptations": [
+      "preset 字段别名 type；min_zoom -> minZoom",
+      "camera.project(x,y)：世界（经纬度）-> 屏幕 CSS 像素，支持任意仿射相机矩阵",
+      "camera.zoom：相对适应窗口的缩放倍率（min_zoom 判定）",
+      "instant 选项：PNG 导出 / headless 截图直接按目标 alpha 绘制，不截半透明过渡帧",
+      "fadeRate=14：alpha 缓动在 ~300ms 内收敛（满足 <=300ms 即停的脏标记纪律）"
+    ]
+  },
+  "camera": {
+    "mapping": "labelsProject(lon,lat) = { x: offX + (lon+180)/360*scale, y: offY + (90-lat)/180*scale*(H/W) }（studio 真实相机矩阵）",
+    "wrap": "经度 ±180° 周期折返：路径经度先解缠绕（连续），再生成 -360/0/+360 三个副本，跨缝河道在两侧均正确贴合",
+    "zoom": "min_zoom 以相对适应窗口倍率判定；0.8x~40x 任意缩放下字号为屏幕像素常量，不随缩放膨胀"
+  },
+  "dirty_flag": {
+    "rule": "仅当存在 |alpha-target| > 0.01 的过渡标签时，labelsKick 短期调度重绘（硬上限 400ms，收敛后 snapAlpha 立即停止）",
+    "steady_state": "静止态 overlayRenders 增量 0、webglDraws 增量 0、rAF 0（实测 2.5s 采样窗口）",
+    "label_rAF_scope": "标注专属 requestAnimationFrame 只出现在 labelsKick 内部（单测断言）"
+  },
+  "data": {
+    "file": "projects/<name>/labels.json（studio 自有存储，不属于 Contract v1.0 必需文件）",
+    "fields": "id / text / subtext(可选双语) / preset(empire|region|river|mountain|strait|city) / priority / min_zoom / points([{lon,lat},...]) / source(manual|auto_river|bookmark)",
+    "sources": {
+      "auto_river": "rivers.geojson 中 tier 1/2 且人类可读名称的河流（过滤 D8·干流001 / d8_0313 类自动编号），取河道中部弧长窗口等弧长重采样，随手绘改河道实时同步",
+      "bookmark": "bookmarks.json -> city 水平点标注（优先级 82，高于河名）",
+      "manual": "UI 手动新增 / 编辑 / 删除"
+    },
+    "validation": "非法预设 / 非法来源 / 空坐标 / 越界坐标 / 非法 min_zoom 一律 400 拒绝；空工程目录优雅返回 []"
+  },
+  "ui": {
+    "switch": "底部胶囊条 [地名]（与 洋流 / 人文 / 经纬网 同级；<1280px 自动收纳进 ⋯ 溢出菜单，实测 1200px 时 #pillOverlayChecks display:none，打开 ⋯ 后恢复 flex）",
+    "default": "仅当工程存在有效命名标注时默认开启；全空则保持关闭并提示",
+    "panel": "不新增常驻侧栏：🏷 按钮弹出小面板，提供 显示双语副标 / 碰撞避让 / 字号倍率 / + 添加弧形·点标注 / 手动标注列表（编辑·删除）",
+    "theme": "亮底（分层设色·史图清新 / 白模雕山）-> theme light（纸白光晕）；暗底（仿卫星 / 欧式深海 / 柯本气候 / Terray 正射）-> theme dark（深炭黑光晕）",
+    "export": "[导出当前视图 PNG] 与 [Tab] 纯赏图模式均按 [地名] 开关决定是否绘制"
+  },
+  "verification": {
+    "unit_tests": "tests/test_labels_store.py（labels.json 读写 / 非法预设 / 空坐标拦截 / 河名汇聚 / 书签映射）+ tests/test_curved_labels_flip_and_dirty_flag.py（右→左自动正向翻转不倒字 / 过渡 <=300ms 收敛后稳态停止重绘 / instant 导出即时 alpha）",
+    "browser": {
+      "project": "a_labels_demo（gross_world 的只读副本沙盒；正式工程未改动）",
+      "labels_loaded": 132,
+      "manual": 3,
+      "auto_river": 126,
+      "bookmark": 3,
+      "visible_at_zoom_2_8": 14,
+      "flip_corrected": 192,
+      "light_ink_px": 1800,
+      "dark_ink_px": 2803,
+      "disabled_ink_px": 0,
+      "idle_overlay_renders_delta": 0,
+      "idle_webgl_draws_delta": 0,
+      "idle_raf": 0,
+      "console_errors": 0,
+      "pageerrors": 0,
+      "export_png_label_ink_px": 195
+    },
+    "perf": {
+      "label_instances": 390,
+      "ms_per_draw_zoom_1": 3.65,
+      "ms_per_draw_zoom_2_8": 3.3,
+      "ms_per_draw_zoom_12": 2.66,
+      "off_screen_culling": "屏幕包围盒完全在画布外的标注跳过布局与碰撞（深缩放 54.5ms -> 2.66ms）"
+    }
+  },
+  "screenshots": [
+    "studio/screenshots/labels_01_light_atlas.png",
+    "studio/screenshots/labels_02_dark_satellite.png"
+  ],
+  "scope": "仅改动 studio/；engine/、docs/CONTRACT_v1.0.md 与 D:\\ai数据\\minimax\\格罗斯\\ 正式目录零改动；未合入 main"
+}

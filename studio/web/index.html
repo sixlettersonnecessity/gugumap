@@ -45,7 +45,9 @@
           <label class="inline-check"><input type="checkbox" id="showHumanPill" data-testid="toggle-human"><span>人文</span></label>
           <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
           <label class="inline-check" title="卫星云雾（默认关闭）：关闭时云层 rAF 循环完全停止，保持静止态零重绘"><input type="checkbox" id="showCloudsPill" data-testid="toggle-clouds"><span>云雾</span></label>
+          <label class="inline-check" title="弧形地名标注：河名沿真实河道弧形排布，山脉 / 区域 / 城名出版级排版；碰撞避让与双语副标可调"><input type="checkbox" id="showLabelsPill" data-testid="toggle-labels"><span>地名</span></label>
         </div>
+        <button id="btnLabelsPanel" data-testid="btn-labels-panel" title="地名标注设置：双语副标 / 碰撞避让 / 字号倍率 / 手动新增" aria-haspopup="true" aria-expanded="false">🏷</button>
         <span class="sep"></span>
         <div class="analysis-pill" id="soilLayerPill">
           <button id="btnSoilLayer" data-testid="btn-soil-layer" title="分析图层（土壤 / 地质推理）" aria-haspopup="true" aria-expanded="false">分析图层 ▾</button>
@@ -59,6 +61,42 @@
           </div>
         </div>
         <button id="btnPillOverflow" data-testid="pill-overflow" title="更多叠加选项" aria-haspopup="true" aria-expanded="false">⋯</button>
+      </div>
+      <div id="labelsPanel" class="labels-panel glass hidden" data-testid="labels-panel">
+        <div class="panel-title">地名标注 <span class="hint">出版级弧形排版</span></div>
+        <label class="check-row"><input type="checkbox" id="labelsSubtext" checked data-testid="labels-subtext"><span>显示双语副标</span></label>
+        <label class="check-row"><input type="checkbox" id="labelsCollision" checked data-testid="labels-collision"><span>碰撞避让（防重叠）</span></label>
+        <div class="field-row">
+          <label>字号倍率 <b id="labelsScaleVal">1.00×</b></label>
+          <input type="range" id="labelsScale" min="0.6" max="1.8" step="0.05" value="1" data-testid="labels-scale">
+        </div>
+        <button id="btnLabelsAdd" class="w-full" data-testid="btn-labels-add">＋ 添加弧形 / 点标注</button>
+        <div id="labelsAddForm" class="labels-form hidden" data-testid="labels-add-form">
+          <div class="field-row"><label>名称（中文）</label><input type="text" id="labelName" maxlength="32" placeholder="如：白脉山脉" data-testid="label-name"></div>
+          <div class="field-row"><label>副标（英文 / 拉丁，可选）</label><input type="text" id="labelSubtext" maxlength="32" placeholder="BAIMAI RANGE" data-testid="label-subtext"></div>
+          <div class="field-row">
+            <label>预设样式</label>
+            <select id="labelPreset" data-testid="label-preset">
+              <option value="region">区域 region</option>
+              <option value="empire">帝国 empire</option>
+              <option value="mountain">山脉 mountain</option>
+              <option value="strait">海峡 strait</option>
+              <option value="river">河流 river</option>
+              <option value="city">城市 city（单点）</option>
+            </select>
+          </div>
+          <div class="field-row"><label>优先级（越大越优先）</label><input type="number" id="labelPriority" min="0" max="100" step="1" value="55" data-testid="label-priority"></div>
+          <div class="field-row"><label>最小缩放倍率</label><input type="number" id="labelMinZoom" min="0.1" max="40" step="0.1" value="1" data-testid="label-min-zoom"></div>
+          <div class="btn-row">
+            <button id="btnLabelsDrawStart" data-testid="btn-labels-draw">在地图上绘制</button>
+            <button id="btnLabelsDrawEnd" class="hidden" data-testid="btn-labels-draw-end">结束绘制</button>
+            <button id="btnLabelsSave" class="primary" data-testid="btn-labels-save">保存标注</button>
+            <button id="btnLabelsCancel" data-testid="btn-labels-cancel">取消</button>
+          </div>
+          <div class="hint" id="labelsDrawHint">未绘制位置 · 点击「在地图上绘制」后在地图上取点。</div>
+        </div>
+        <div id="labelsList" class="labels-list" data-testid="labels-list"></div>
+        <div class="hint" id="labelsStatus">正在读取标注…</div>
       </div>
       <div id="zoomControls" class="ui-chrome" data-testid="zoom-controls">
         <button id="zoomIn" class="glass" title="放大">＋</button>
@@ -625,6 +663,7 @@
 <script src="/static/webgl_terrain.js" defer></script>
 <script src="/static/climograph.js" defer></script>
 <script src="/static/clouds.js" defer></script>
+<script src="/static/curved_labels.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>
 </html>
