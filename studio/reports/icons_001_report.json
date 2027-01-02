@@ -1,0 +1,59 @@
+{
+  "task": "XUZHI-ICONS-001",
+  "title": "接入《古典舆图 SVG 图标与装饰套件》",
+  "branch": "feat/studio-atlas-icons",
+  "scope": "仅 studio/；未改 engine/、docs/CONTRACT_v1.0.md、正式目录；源目录 D:\\TRPG\\格罗斯 只读",
+  "assets": {
+    "copied": [
+      "studio/web/atlas_icons.js (25017B, ES module, 14 icons + 4 decor)",
+      "studio/third_party/atlas_icons/ATTRIBUTION.md (3085B, CC BY 3.0 + CC0)"
+    ],
+    "not_copied": [
+      "atlas_icons_demo.html",
+      "fetch_and_unify_icons.py"
+    ]
+  },
+  "features": {
+    "renderer": "studio/web/icon_renderer.js — window.StudioIconRenderer；主题墨色替换 currentColor；data:image/svg+xml 离屏位图；LRU 缓存键 kind|key|theme|px|scale；onload 批次合并为一次通知（无 rAF / setInterval 轮询）",
+    "labels": "curved_labels.js 点标注支持 icon：图标盒并入碰撞避让，文字右移；位图未就绪回落旧圆点",
+    "app": "app.js：ATLAS_ICON_KEYS(14) + 密度分层 tierAlpha；书签 / 点标注图标可选（缺省向后兼容）；[人文] 城镇改用 city/town/port 图标；指南针玫瑰 = ATLAS_DECOR.compass_rose（北向箭头 + N）；探查卡 / 图册弹窗 diamond_divider；导出 PNG 可勾选 cartouche_frame + compass_rose",
+    "backend": "server.py 静态 MIME（.js → text/javascript，ES module 可加载）+ 书签 icon 落盘；core/labels.py labels.json 支持 icon 三态（缺失 / null / 指定）",
+    "ui": "index.html：[图标] 开关 / 书签图标下拉 / 点标注图标下拉 / 导出铭牌勾选 / 探查卡与图册分割线容器 / 设置抽屉「来源与授权」署名入口"
+  },
+  "browser_check": {
+    "viewport": "1600x1000, Edge headless (swiftshader)",
+    "project": "a_labels_demo (sandbox)",
+    "console_errors": 0,
+    "pageerrors": 0,
+    "external_requests": 0,
+    "idle_dirty_flag": {
+      "light": {
+        "overlay_delta": 0,
+        "webgl_delta": 0,
+        "raf": 0
+      },
+      "dark": {
+        "overlay_delta": 0,
+        "webgl_delta": 0,
+        "raf": 0
+      }
+    },
+    "icon_cache": {
+      "light_theme_entries": 23,
+      "dark_theme_entries": 30,
+      "icon_keys": 14,
+      "decor_keys": 4
+    },
+    "export_decor": {
+      "cartouche_ink_px": 785,
+      "compass_ink_px": 862,
+      "png_bytes": 1890077
+    }
+  },
+  "screenshots": [
+    "studio/screenshots/icons_01_light_atlas_towns.png",
+    "studio/screenshots/icons_02_dark_satellite_icons.png"
+  ],
+  "pytest": "124 passed in 641.25s (0:10:41) — studio 全量套件（含 test_browser_e2e.py 真实浏览器全流程）",
+  "tests_added": "studio/tests/test_atlas_icons.py（9 项：14+4 条目 / 无黑底板 / 无外网引用 / ATTRIBUTION 署名 / 缓存键含主题 / LRU 上限 / 密度分层 / 位图就绪批次只通知一次 / 前后端接线 / labels icon 三态）"
+}

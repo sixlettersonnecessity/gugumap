@@ -100,7 +100,9 @@
         padding: 4,              // 碰撞盒安全边距（屏幕 px）
         fadeRate: 14,            // alpha 缓动速率（1/s）：过渡在 ~300ms 内收敛
         debug: false,
-        instant: false           // true：直接按目标 alpha 绘制（PNG 导出 / headless 截图）
+        instant: false,          // true：直接按目标 alpha 绘制（PNG 导出 / headless 截图）
+        iconsEnabled: true,      // 古典舆图图标绘制开关（XUZHI-ICONS-001）
+        iconSize: 18             // 图标屏幕恒定尺寸（16–22px）
       }, opts || {});
       this.labels = [];
       this.flipCount = 0;        // 本帧防倒字纠正次数
@@ -147,6 +149,10 @@
           ? Number(c.minZoom)
           : (c.min_zoom !== undefined && c.min_zoom !== null ? Number(c.min_zoom) : 1);
         if (!isFinite(c.minZoom) || c.minZoom <= 0) c.minZoom = 1;
+        /* 图标类型：未指定 = undefined（由调用方按来源取默认）；null = 显式不要图标 */
+        c.icon = Object.prototype.hasOwnProperty.call(c, 'icon')
+          ? (c.icon === null ? null : (String(c.icon || '').trim() || null))
+          : undefined;
         c._a = 0; c._target = 0; c._boxes = [];
         const pts = Array.isArray(c.points) ? c.points : [];
         if (pts.length >= 2) {
@@ -178,6 +184,20 @@
     }
     _font(p, size, italic) {
       return (italic ? 'italic ' : '') + p.weight + ' ' + size.toFixed(2) + 'px ' + this.fonts[p.family];
+    }
+
+    /** 点标注的古典图标信息（层级渐显 + 屏幕恒定尺寸 16–22px）；无可用图标返回 null */
+    _iconOf(l, zoom) {
+      if (!this.o.iconsEnabled) return null;
+      const key = l.icon;
+      if (!key) return null;
+      const R = (typeof window !== 'undefined' && window.StudioIconRenderer) || null;
+      if (!R || typeof R.getIcon !== 'function') return null;
+      const px = Math.max(16, Math.min(22, Math.round(this.o.iconSize || 18)));
+      if (!R.getIcon(key, this.o.theme, px)) return null;
+      const a = typeof R.tierAlpha === 'function' ? R.tierAlpha(key, zoom) : 1;
+      if (!(a > 0.02)) return null;
+      return { key: key, px: px, alpha: a };
     }
 
     /** 舒适字距求解：弧长富余则展开字距，不足则按比例缩字号 */
@@ -343,7 +363,15 @@
           const subW = (o.showSubtext && l.subtext)
             ? Array.from(String(l.subtext).toUpperCase()).reduce((a, c) => a + this._charW(this._font(p, size * p.subRatio, false), c), 0) * size * p.subRatio / 100 : 0;
           const bw = Math.max(tw, subW);
-          boxes.push({ x0: cx - 7 - pad, y0: cy - size * 0.7 - pad, x1: cx + 11 + bw + pad, y1: cy + size * (o.showSubtext && l.subtext ? 1.35 : 0.7) + pad });
+          /* 古典舆图图标（可选）：与地名共用同一碰撞体系，图标盒随文字盒一起参与避让 */
+          const ic = this._iconOf(l, zoom);
+          l._icon = ic;
+          const icHalf = ic ? ic.px / 2 : 0;
+          const tx = cx + (ic ? icHalf + 3 : 11);
+          l._tx = tx;
+          const yTop = cy - Math.max(size * 0.7, icHalf) - pad;
+          const yBot = cy + Math.max(size * (o.showSubtext && l.subtext ? 1.35 : 0.7), icHalf) + pad;
+          boxes.push({ x0: cx + (ic ? -icHalf : -7) - pad, y0: yTop, x1: tx + bw + pad, y1: yBot });
           l._cx = cx; l._cy = cy; l._tw = tw;
         }
         l._boxes = boxes;
@@ -415,21 +443,36 @@
         } else {
           const size = (l.size || p.size) * o.globalScale;
           const cx = l._cx, cy = l._cy;
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = inkC; ctx.strokeStyle = ink.halo; ctx.lineWidth = haloW * 0.8;
-          ctx.beginPath();
-          if (l.capital) {
-            const r = 6.5 * Math.max(.8, o.globalScale);
-            ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.28, cy - r * 0.28); ctx.lineTo(cx + r, cy);
-            ctx.lineTo(cx + r * 0.28, cy + r * 0.28); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r * 0.28, cy + r * 0.28);
-            ctx.lineTo(cx - r, cy); ctx.lineTo(cx - r * 0.28, cy - r * 0.28); ctx.closePath();
+          const ic = l._icon;
+          if (ic) {
+            /* 古典图标替代小圆点：主题色 + 炭黑细晕；离屏位图未就绪则本帧回落旧圆点（就绪后仅重绘一次） */
+            const R = (typeof window !== 'undefined' && window.StudioIconRenderer) || null;
+            let drewIcon = false;
+            if (R) drewIcon = R.drawIcon(ctx, ic.key, o.theme, ic.px, cx, cy, alpha * ic.alpha);
+            if (!drewIcon) {
+              ctx.globalAlpha = alpha;
+              ctx.fillStyle = inkC; ctx.strokeStyle = ink.halo; ctx.lineWidth = haloW * 0.8;
+              ctx.beginPath();
+              ctx.arc(cx, cy, (l.priority >= 70 ? 4.2 : 3.2) * Math.max(.8, o.globalScale), 0, 6.2832);
+              ctx.stroke(); ctx.fill();
+            }
           } else {
-            ctx.arc(cx, cy, (l.priority >= 70 ? 4.2 : 3.2) * Math.max(.8, o.globalScale), 0, 6.2832);
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = inkC; ctx.strokeStyle = ink.halo; ctx.lineWidth = haloW * 0.8;
+            ctx.beginPath();
+            if (l.capital) {
+              const r = 6.5 * Math.max(.8, o.globalScale);
+              ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.28, cy - r * 0.28); ctx.lineTo(cx + r, cy);
+              ctx.lineTo(cx + r * 0.28, cy + r * 0.28); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r * 0.28, cy + r * 0.28);
+              ctx.lineTo(cx - r, cy); ctx.lineTo(cx - r * 0.28, cy - r * 0.28); ctx.closePath();
+            } else {
+              ctx.arc(cx, cy, (l.priority >= 70 ? 4.2 : 3.2) * Math.max(.8, o.globalScale), 0, 6.2832);
+            }
+            ctx.stroke(); ctx.fill();
           }
-          ctx.stroke(); ctx.fill();
           ctx.font = this._font(p, size, false);
           ctx.textAlign = 'left';
-          const tx = cx + 11;
+          const tx = (l._tx !== undefined) ? l._tx : (cx + 11);
           if (hovered) { ctx.globalAlpha = alpha * 0.9; ctx.strokeStyle = ink.hover; ctx.lineWidth = haloW + 3; ctx.strokeText(l.text, tx, cy); }
           ctx.globalAlpha = alpha * 0.92; ctx.strokeStyle = ink.halo; ctx.lineWidth = haloW; ctx.strokeText(l.text, tx, cy);
           ctx.globalAlpha = alpha; ctx.fillStyle = inkC; ctx.fillText(l.text, tx, cy);
@@ -470,6 +513,23 @@
         ctx.setLineDash([]);
       }
       ctx.restore();
+    }
+
+    /** 可见标注的外接矩形（每条一个 AABB），供图标避让使用 */
+    acceptedBounds() {
+      const out = [];
+      for (const l of this.labels) {
+        if (!(l._target > 0) || !l._boxes || !l._boxes.length) continue;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const b of l._boxes) {
+          if (b.x0 < x0) x0 = b.x0;
+          if (b.x1 > x1) x1 = b.x1;
+          if (b.y0 < y0) y0 = b.y0;
+          if (b.y1 > y1) y1 = b.y1;
+        }
+        out.push({ id: l.id, x0: x0, y0: y0, x1: x1, y1: y1 });
+      }
+      return out;
     }
 
     /** 屏幕坐标命中测试 -> 返回最高优先级命中标注 */

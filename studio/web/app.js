@@ -29,6 +29,7 @@
     soilStatusUserMsg: false,
     clouds: { enabled: false, paused: false, hiddenByUi: false, layer: null, raf: 0, coverage: 0.45, opacity: 0.70, speed: 1.0, shadow: 0.70, tabMode: 'hide', lastFade: 1 },
     labels: { enabled: false, layer: null, items: [], manual: [], list: [], projectName: null, userToggled: false, options: { showSubtext: true, collision: true, scale: 1 }, drawing: { active: false, preset: 'region', points: [] }, editingId: null, easing: false, raf: 0, suppress: false },
+    icons: { enabled: true, exportDecor: false, loaded: false, decorTheme: null },
     spacePan: false,
     suppressMapClick: false,
     history: { stack: [], redo: [], busy: false },
@@ -847,6 +848,8 @@
       if (p.x < App.view.offX - 48 || p.x > App.view.offX + s + 48 ||
           p.y < App.view.offY - 48 || p.y > App.view.offY + worldH + 48) continue;
       if (!near) {
+        /* 古典图标接管城镇点位时不再画旧小圆点（位图未就绪由图标层回落绘制） */
+        if (!humanIconPlanned(tw, zoom)) {
         var dr = Math.max(2.2, Math.min(4.4, 1.6 + (tw.radius_cells || 1) * 0.9));
         ctx.beginPath();
         ctx.arc(p.x, p.y, dr + 1.5, 0, Math.PI * 2);
@@ -859,6 +862,7 @@
         ctx.lineWidth = 1.0;
         ctx.strokeStyle = 'rgba(40, 28, 20, .76)';
         ctx.stroke();
+        }
       } else {
         var rad = Math.max(6.0, Math.min(52.0, (tw.radius_cells || 1) * pxPerCell * 0.95));
         var seed = _hashStr(tw.id + '|' + tw.name);
@@ -893,7 +897,7 @@
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       var nrad = Math.max(6.0, Math.min(52.0, (tw.radius_cells || 1) * pxPerCell * 0.95));
-      var lx = p.x + (near ? (nrad + 8) : 7);
+      var lx = p.x + (near ? (nrad + 8) : (humanIconPlanned(tw, zoom) ? 15 : 7));
       var ly = p.y - (near ? 2 : 8);
       ctx.lineWidth = 3.0;
       ctx.lineJoin = 'round';
@@ -1100,6 +1104,10 @@
     drawBrushCursor(ctx);
     // 弧形地名标注：顶层 Canvas2D 叠加层（地形 / 河流 / 洋流之上，UI 浮卡之下）
     if (App.labels.enabled && labelsTarget() === 'overlay') labelsDrawOverlay(false);
+    // 人文城镇古典图标：绘于地名标注之后，按当前帧标注矩形避让（不与弯曲地名叠糊）
+    if (App.showHuman) drawHumanIcons(ctx);
+    // DOM 装饰（指南针玫瑰 / 菱形分割线）：主题切换时自动换用对应配色
+    iconsApplyDecor();
     labelsAfterDraw();
     labelsDrawPreview(ctx);
     // 云层独立画布：仅在地图重绘时补一帧，保持与相机同步；云层自身 rAF 不回调 requestRender
@@ -2393,6 +2401,221 @@
   var LABEL_PRESET_NAMES = {
     empire: '帝国', region: '区域', river: '河流', mountain: '山脉', strait: '海峡', city: '城市'
   };
+  /* ---------------- 古典舆图图标（XUZHI-ICONS-001） ---------------- */
+  var ATLAS_ICON_KEYS = ['capital', 'city', 'town', 'port', 'fort', 'temple', 'nomad',
+                         'pass', 'mine', 'lumber', 'farm', 'battle', 'disaster', 'bookmark'];
+  var ATLAS_ICON_LABEL = {
+    capital: '首都', city: '城市', town: '城镇', port: '港口', fort: '要塞', temple: '神殿',
+    nomad: '游牧', pass: '山口', mine: '矿场', lumber: '伐木', farm: '农庄',
+    battle: '战场', disaster: '灾变', bookmark: '书签'
+  };
+  function iconsEnabled() { return !!(App.icons && App.icons.enabled); }
+  function iconsTheme() { return labelsTheme(); }
+  /* 图标屏幕恒定舒适尺寸：16–22px 随缩放微调（远离时收敛到下限） */
+  function iconPx() {
+    var z = labelsZoom();
+    var px = 16 + 6 * Math.max(0, Math.min(1, (z - 1.8) / 6));
+    return Math.round(Math.max(16, Math.min(22, px)));
+  }
+  function setIconsEnabled(on) {
+    App.icons.enabled = !!on;
+    var cb = $('showIconsPill');
+    if (cb) cb.checked = App.icons.enabled;
+    labelsApplyOptions();
+    requestRender();
+  }
+  /* 载入古典舆图图标源（ES module，离线同源；失败安静回退旧绘制） */
+  function iconsLoadSource() {
+    var R = window.StudioIconRenderer;
+    if (!R) return;
+    iconsSyncScale();
+    if (R.onReady) R.onReady(function () { requestRender(); });
+    import('/static/atlas_icons.js').then(function (m) {
+      R.setIcons((m && m.ATLAS_ICONS) || {}, (m && m.ATLAS_DECOR) || {});
+      App.icons.loaded = true;
+      App.icons.decorTheme = null;
+      iconsApplyDecor();
+      iconsWarmDecor();
+      requestRender();
+    })['catch'](function (e) {
+      if (window.console && window.console.warn) window.console.warn('[icons] 图标源载入失败：', e && e.message);
+    });
+  }
+  function iconsSyncScale() {
+    var R = window.StudioIconRenderer;
+    if (R && R.setScale) R.setScale((App.canvasSize && App.canvasSize.dpr) || 1);
+  }
+  /* 导出装饰尺寸：device 像素坐标 + 位图缓存键用的 CSS 尺寸（两者必须一致，否则位图未就绪） */
+  function exportDecorSpec() {
+    var dpr = App.canvasSize.dpr || 1;
+    var W = (App.canvasSize.w || 0) * dpr, H = (App.canvasSize.h || 0) * dpr;
+    var cartW = Math.min(340 * dpr, W * 0.44);
+    var cartH = cartW * 96 / 420;
+    var rose = Math.min(92 * dpr, W * 0.13);
+    return {
+      dpr: dpr, W: W, H: H, cartW: cartW, cartH: cartH, rose: rose,
+      cartPx: Math.max(8, Math.round(cartW / dpr)),
+      rosePx: Math.max(8, Math.round(rose / dpr))
+    };
+  }
+  function iconsWarmDecor() {
+    var R = window.StudioIconRenderer;
+    if (!R) return;
+    try {
+      var sp = exportDecorSpec();
+      R.ensure('decor', 'cartouche_frame', iconsTheme(), sp.cartPx);
+      R.ensure('decor', 'compass_rose', iconsTheme(), sp.rosePx);
+    } catch (e) { /* ignore */ }
+  }
+  /* DOM 装饰：指南针玫瑰（保留正北箭头 + N 字样）与菱形分割线 */
+  function iconsApplyDecor() {
+    var R = window.StudioIconRenderer;
+    if (!R || !App.icons.loaded) return;
+    var theme = iconsTheme();
+    if (App.icons.decorTheme === theme) return;
+    App.icons.decorTheme = theme;
+    var c = (R.THEMES && R.THEMES[theme]) || R.THEMES.dark;
+    var rose = $('compassRose');
+    if (rose) {
+      var svg = R.getSvg('compass_rose');
+      if (svg) {
+        svg = svg.replace(/<\/svg>\s*$/, '<text x="60" y="13.5" font-size="11" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Georgia,serif">N</text></svg>');
+        svg = svg.replace(/^<svg/, '<svg style="color:' + c.accent + '"');
+        rose.innerHTML = svg;
+      }
+    }
+    var divs = [$('probeDivider'), $('galleryDivider')];
+    for (var i = 0; i < divs.length; i++) {
+      var d = divs[i];
+      if (!d) continue;
+      var ds = R.getSvg('diamond_divider');
+      if (!ds) continue;
+      /* 分割线落在深色卡片上：统一古金，亮 / 暗底都清晰 */
+      ds = ds.replace(/^<svg/, '<svg style="color:#d9b46c"');
+      d.innerHTML = ds;
+    }
+  }
+  /* 图标类型下拉（书签 / 点标注） */
+  function iconsFillSelects() {
+    var opts = '';
+    for (var i = 0; i < ATLAS_ICON_KEYS.length; i++) {
+      var k = ATLAS_ICON_KEYS[i];
+      opts += '<option value="' + k + '">' + esc(ATLAS_ICON_LABEL[k] || k) + ' · ' + k + '</option>';
+    }
+    var bm = $('bookmarkIcon');
+    if (bm && !bm.getAttribute('data-filled')) {
+      bm.innerHTML = opts;
+      bm.value = 'bookmark';
+      bm.setAttribute('data-filled', '1');
+    }
+    var lb = $('labelIcon');
+    if (lb && !lb.getAttribute('data-filled')) {
+      lb.innerHTML = '<option value="auto">自动（按类型 / 来源）</option><option value="none">无图标</option>' + opts;
+      lb.value = 'auto';
+      lb.setAttribute('data-filled', '1');
+    }
+  }
+  /* 导出 PNG 角落铭牌 + 指南针（device 像素坐标） */
+  function drawExportDecor(ctx, W, H) {
+    var R = window.StudioIconRenderer;
+    if (!R || !ctx) return;
+    var sp = exportDecorSpec();
+    var theme = iconsTheme();
+    R.drawDecor(ctx, 'cartouche_frame', theme, sp.cartPx, 18 * sp.dpr, H - sp.cartH - 20 * sp.dpr, 0.95, sp.cartW);
+    var roseX = W - sp.rose - 20 * sp.dpr, roseY = H - sp.rose - 20 * sp.dpr;
+    R.drawDecor(ctx, 'compass_rose', theme, sp.rosePx, roseX, roseY, 0.95, sp.rose);
+    /* 指南针正北标识：北向箭头 + N 字样 */
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+    ctx.fillStyle = (R.THEMES && R.THEMES[theme]) ? R.THEMES[theme].ink : '#f0dfba';
+    ctx.font = '700 ' + Math.round(sp.rose * 0.11) + 'px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', roseX + sp.rose * 0.63, roseY + sp.rose * 0.12);
+    ctx.restore();
+  }
+  /* 图标类型：字段缺失 = 未指定（按来源取默认）；null = 显式不要图标 */
+  function labelIconOf(it) {
+    if (Object.prototype.hasOwnProperty.call(it, 'icon')) {
+      var v = it.icon;
+      if (v === null || v === undefined || v === '') return null;
+      return (ATLAS_ICON_KEYS.indexOf(String(v)) >= 0) ? String(v) : null;
+    }
+    if (it.source === 'bookmark') return 'bookmark';
+    if ((it.preset || '') === 'city') return 'city';
+    return null;
+  }
+  /* 人文城镇点位图标类型：港 / 城 / 镇 */
+  function humanIconKey(tw) {
+    var name = String((tw && tw.name) || '');
+    if (/港|port|harbor/i.test(name)) return 'port';
+    if (/都|城|堡|王都|capital/i.test(name)) return 'city';
+    var rc = Number((tw && tw.radius_cells) || 0);
+    return rc >= 3 ? 'city' : 'town';
+  }
+  function humanIconPlanned(tw, zoom) {
+    if (!iconsEnabled()) return false;
+    var R = (typeof window !== 'undefined' && window.StudioIconRenderer) || null;
+    if (!R) return false;
+    var key = humanIconKey(tw);
+    if (!key) return false;
+    if (typeof R.tierAlpha === 'function' && R.tierAlpha(key, zoom) <= 0.02) return false;
+    return true;
+  }
+  /* 可见标注的外接矩形（当前帧）：人文城镇图标据此避让，避免与弯曲地名叠糊 */
+  function labelBoundsSafe() {
+    var layer = App.labels.layer;
+    if (!layer || !App.labels.enabled) return [];
+    try { return layer.acceptedBounds(); } catch (e) { return []; }
+  }
+  function pointOverlaps(bounds, x, y, px) {
+    var h = px / 2 + 2;
+    for (var i = 0; i < bounds.length; i++) {
+      var b = bounds[i];
+      if (x + h > b.x0 && x - h < b.x1 && y + h > b.y0 && y - h < b.y1) return true;
+    }
+    return false;
+  }
+  /* 人文城镇古典图标（替代单调小圆点）：屏幕恒定尺寸 + 主题色 + 炭黑细晕 */
+  function drawHumanIcons(ctx) {
+    if (!App.showHuman || !App.state) return;
+    if (Math.round(Number(App.webglParams.styleMode || 0)) === 2) return;
+    var R = (typeof window !== 'undefined' && window.StudioIconRenderer) || null;
+    if (!R || !iconsEnabled()) return;
+    var towns = (App.humanVectors || {}).towns || [];
+    if (!towns.length) return;
+    var s = App.view.scale;
+    var fit = getFitScale();
+    var zoom = fit > 1e-6 ? s / fit : 1;
+    if (zoom >= 11.95) return;              // 近景用街区肌理，无需图标
+    var theme = iconsTheme();
+    var px = iconPx();
+    var bounds = labelBoundsSafe();
+    var worldH = s * worldAspect();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(App.view.offX, App.view.offY, s, worldH);
+    ctx.clip();
+    for (var t = 0; t < towns.length; t++) {
+      var tw = towns[t];
+      if (!humanIconPlanned(tw, zoom)) continue;
+      var p = lonLatToScreen(tw.lon, tw.lat);
+      if (p.x < App.view.offX - 48 || p.x > App.view.offX + s + 48 ||
+          p.y < App.view.offY - 48 || p.y > App.view.offY + worldH + 48) continue;
+      if (bounds.length && pointOverlaps(bounds, p.x, p.y, px)) continue;
+      if (!R.drawIcon(ctx, humanIconKey(tw), theme, px, p.x, p.y, 0.95)) {
+        /* 位图未就绪：回落旧小圆点（就绪后仅重绘一次） */
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = '#8f4d36';
+        ctx.fill();
+        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = 'rgba(40, 28, 20, .76)';
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
   function labelsLayer() {
     if (!App.labels.layer && window.StudioCurvedLabels && window.StudioCurvedLabels.CurvedLabelLayer) {
       App.labels.layer = new window.StudioCurvedLabels.CurvedLabelLayer({ theme: 'dark' });
@@ -2457,6 +2680,7 @@
           preset: it.preset || 'region',
           priority: Number(it.priority) || 0,
           minZoom: Number(it.min_zoom) || 1,
+          icon: labelIconOf(it),
           points: w
         });
       }
@@ -2470,7 +2694,9 @@
       theme: labelsTheme(),
       showSubtext: !!App.labels.options.showSubtext,
       collisionEnabled: !!App.labels.options.collision,
-      globalScale: Number(App.labels.options.scale) || 1
+      globalScale: Number(App.labels.options.scale) || 1,
+      iconsEnabled: iconsEnabled(),
+      iconSize: iconPx()
     });
   }
   function labelsRebuild() {
@@ -2483,7 +2709,7 @@
   function labelsDrawOnto(ctx, instant) {
     var layer = labelsLayer();
     if (!layer || !ctx) return;
-    layer.setOptions({ theme: labelsTheme(), instant: !!instant });
+    layer.setOptions({ theme: labelsTheme(), instant: !!instant, iconsEnabled: iconsEnabled(), iconSize: iconPx() });
     layer.draw(ctx, App.canvasSize.w, App.canvasSize.h, { project: labelsProject, zoom: labelsZoom() });
   }
   /* 目标画布：云雾开启时标注画在云层之上（不遮挡高优先级城名），否则画在顶层 Canvas2D 叠加层 */
@@ -2673,6 +2899,7 @@
     if ($('labelName')) $('labelName').value = '';
     if ($('labelSubtext')) $('labelSubtext').value = '';
     if ($('labelPreset')) $('labelPreset').value = 'region';
+    if ($('labelIcon')) $('labelIcon').value = 'auto';
     if ($('labelPriority')) $('labelPriority').value = '55';
     if ($('labelMinZoom')) $('labelMinZoom').value = '1';
     if ($('btnLabelsDrawStart')) $('btnLabelsDrawStart').classList.remove('hidden');
@@ -2731,6 +2958,7 @@
     var preset = ($('labelPreset') || {}).value || 'region';
     var priority = parseInt(($('labelPriority') || {}).value, 10);
     var minZoom = parseFloat(($('labelMinZoom') || {}).value);
+    var iconSel = (($('labelIcon') || {}).value || 'auto');
     var pts = (App.labels.drawing && App.labels.drawing.points) || [];
     if (!name) { showToast('请填写标注名称', true); return; }
     if (!pts.length) { showToast('请先在地图上绘制标注位置', true); return; }
@@ -2745,6 +2973,8 @@
       min_zoom: isFinite(minZoom) ? minZoom : 1,
       points: pts
     };
+    /* 图标类型：auto = 未指定（按类型默认）；none = 显式不要图标；其余为 14 枚图标键 */
+    if (iconSel && iconSel !== 'auto') rec.icon = (iconSel === 'none') ? null : iconSel;
     var list = (App.labels.manual || []).slice();
     var idx = -1;
     for (var i = 0; i < list.length; i++) { if (list[i].id === id) { idx = i; break; } }
@@ -2769,6 +2999,7 @@
     if ($('labelName')) $('labelName').value = m.text || '';
     if ($('labelSubtext')) $('labelSubtext').value = m.subtext || '';
     if ($('labelPreset')) $('labelPreset').value = m.preset || 'region';
+    if ($('labelIcon')) $('labelIcon').value = (m.icon === null || m.icon === undefined) ? 'auto' : String(m.icon);
     if ($('labelPriority')) $('labelPriority').value = String(m.priority === undefined ? 55 : m.priority);
     if ($('labelMinZoom')) $('labelMinZoom').value = String(m.min_zoom === undefined ? 1 : m.min_zoom);
     if ($('btnLabelsDrawStart')) $('btnLabelsDrawStart').classList.remove('hidden');
@@ -2823,12 +3054,28 @@
         ctx.restore();
       } catch (e) { /* ignore */ }
     }
+    /* 导出铭牌：古典标题铭牌框 + 指南针玫瑰（印在角落，可勾选） */
+    if (App.icons.exportDecor) drawExportDecor(ctx, out.width, out.height);
     App.labels.suppress = prevSuppress;
     requestRender();
     return out.toDataURL('image/png');
   }
-  function downloadCurrentViewPng() {
-    var url = exportCurrentViewPng();
+  /* 导出时先等装饰位图就绪（铭牌 / 指南针），再合成最终 PNG */
+  async function exportCurrentViewPngAsync() {
+    if (App.icons.exportDecor) {
+      var R = window.StudioIconRenderer;
+      if (R) {
+        try {
+          var sp = exportDecorSpec();
+          await R.ensure('decor', 'cartouche_frame', iconsTheme(), sp.cartPx);
+          await R.ensure('decor', 'compass_rose', iconsTheme(), sp.rosePx);
+        } catch (e) { /* ignore */ }
+      }
+    }
+    return exportCurrentViewPng();
+  }
+  async function downloadCurrentViewPng() {
+    var url = await exportCurrentViewPngAsync();
     if (!url) { showToast('当前视图导出失败', true); return; }
     var a = document.createElement('a');
     a.download = 'studio_view_' + Date.now() + '.png';
@@ -3057,6 +3304,7 @@
       var b = App.bookmarks[i] || {};
       html += '<div class="bookmark-item" data-testid="bookmark-item" data-bm-id="' + esc(b.id || '') + '">' +
         '<span class="bm-name" data-bm-jump="' + esc(b.id || '') + '" title="跳转到书签">' + esc(b.name || '未命名') + '</span>' +
+        '<span class="bm-icon">' + esc(ATLAS_ICON_LABEL[b.icon] || '书签') + '</span>' +
         '<span class="bm-coord">' + fmt(b.lon, 2) + ', ' + fmt(b.lat, 2) + '</span>' +
         '<button class="bm-del" data-bm-del="' + esc(b.id || '') + '" title="删除书签">×</button></div>';
     }
@@ -3072,7 +3320,8 @@
       ? input.value.trim()
       : ('点位 ' + fmt(lon, 2) + '°, ' + fmt(lat, 2) + '°');
     try {
-      var res = await post('/api/bookmarks', { project: App.state.name, action: 'add', name: name, lon: lon, lat: lat });
+      var bmIcon = (($('bookmarkIcon') || {}).value || 'bookmark');
+      var res = await post('/api/bookmarks', { project: App.state.name, action: 'add', name: name, lon: lon, lat: lat, icon: bmIcon });
       App.bookmarks = bookmarkListFrom(res && res.bookmarks ? res.bookmarks : res);
       renderBookmarks();
       if (input) input.value = '';
@@ -4707,6 +4956,11 @@
     document.querySelectorAll('.mode-btn').forEach(function (b) {
       b.addEventListener('click', function () { setMode(b.getAttribute('data-mode'), { reveal: true }); });
     });
+    if ($('showIconsPill')) $('showIconsPill').addEventListener('change', function () { setIconsEnabled(this.checked); });
+    if ($('exportDecorCheck')) $('exportDecorCheck').addEventListener('change', function () {
+      App.icons.exportDecor = !!this.checked;
+      if (this.checked) iconsWarmDecor();
+    });
     if ($('btnLightCard')) $('btnLightCard').addEventListener('click', toggleLightCard);
     if ($('btnShortcuts')) $('btnShortcuts').addEventListener('click', openShortcuts);
     if ($('toolCardBadge')) $('toolCardBadge').addEventListener('click', function () { if (App.sm) App.sm.restoreToolCard(); });
@@ -5190,12 +5444,15 @@
   async function init() {
     initStateMachine();
     bindEvents();
+    iconsFillSelects();
+    iconsLoadSource();
     resizeCanvas();
     applyResponsiveDocks();
     updateFrostedUI();
     updateSavePill();
     window.addEventListener('resize', function () {
       resizeCanvas();
+      iconsSyncScale();
       applyResponsiveDocks();
       if (App.state && !App.view.fitted) fitView();
     });
@@ -5283,10 +5540,31 @@
         };
       },
       setLabelsEnabled: function (on) { return setLabelsEnabled(on, false); },
+      getIcons: function () {
+        var R = window.StudioIconRenderer;
+        return {
+          enabled: !!App.icons.enabled,
+          loaded: !!App.icons.loaded,
+          theme: iconsTheme(),
+          px: iconPx(),
+          cache: R ? R.cacheSize() : 0,
+          iconKeys: ATLAS_ICON_KEYS.length,
+          decorKeys: (R && R.DECOR_KEYS) ? R.DECOR_KEYS.length : 0
+        };
+      },
+      setIconsEnabled: function (on) { setIconsEnabled(on); return !!App.icons.enabled; },
+      setExportDecor: function (on) {
+        App.icons.exportDecor = !!on;
+        var c = $('exportDecorCheck');
+        if (c) c.checked = App.icons.exportDecor;
+        if (App.icons.exportDecor) iconsWarmDecor();
+        return App.icons.exportDecor;
+      },
       getLabelsEnabled: function () { return !!App.labels.enabled; },
       refreshLabels: labelsFetch,
       snapLabels: function () { if (App.labels.layer) App.labels.layer.snapAlpha(); requestRender(); },
       exportPngDataUrl: function () { return exportCurrentViewPng(); },
+      exportPngDataUrlAsync: function () { return exportCurrentViewPngAsync(); },
       toggleLabelsPanel: toggleLabelsPanel,
       getPerf: function () {
         return {

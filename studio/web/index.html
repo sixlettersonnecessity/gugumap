@@ -46,6 +46,7 @@
           <label class="inline-check"><input type="checkbox" id="showGraticulePill" data-testid="toggle-graticule" checked><span>经纬网</span></label>
           <label class="inline-check" title="卫星云雾（默认关闭）：关闭时云层 rAF 循环完全停止，保持静止态零重绘"><input type="checkbox" id="showCloudsPill" data-testid="toggle-clouds"><span>云雾</span></label>
           <label class="inline-check" title="弧形地名标注：河名沿真实河道弧形排布，山脉 / 区域 / 城名出版级排版；碰撞避让与双语副标可调"><input type="checkbox" id="showLabelsPill" data-testid="toggle-labels"><span>地名</span></label>
+          <label class="inline-check" title="古典舆图图标：书签 / 城镇点位使用 14 枚古典 SVG 图标；低倍率只显主要点位，拉近渐显其余"><input type="checkbox" id="showIconsPill" data-testid="toggle-icons" checked><span>图标</span></label>
         </div>
         <button id="btnLabelsPanel" data-testid="btn-labels-panel" title="地名标注设置：双语副标 / 碰撞避让 / 字号倍率 / 手动新增" aria-haspopup="true" aria-expanded="false">🏷</button>
         <span class="sep"></span>
@@ -85,6 +86,7 @@
               <option value="city">城市 city（单点）</option>
             </select>
           </div>
+          <div class="field-row"><label>点标注图标</label><select id="labelIcon" title="点标注图标类型（14 枚古典图标）" data-testid="label-icon"></select></div>
           <div class="field-row"><label>优先级（越大越优先）</label><input type="number" id="labelPriority" min="0" max="100" step="1" value="55" data-testid="label-priority"></div>
           <div class="field-row"><label>最小缩放倍率</label><input type="number" id="labelMinZoom" min="0.1" max="40" step="0.1" value="1" data-testid="label-min-zoom"></div>
           <div class="btn-row">
@@ -229,6 +231,7 @@
                 <button id="btnCloudReseed" data-testid="btn-cloud-reseed">重生成云系</button>
               </div>
               <button id="btnCloudExport" class="w-full" data-testid="btn-cloud-export">⬇ 导出当前视图 PNG（云雾开启时合成云层）</button>
+              <label class="check-row"><input type="checkbox" id="exportDecorCheck" data-testid="export-decor"><span>附带古典标题铭牌 + 指南针</span></label>
               <div class="hint" id="cloudStatus">云雾默认关闭 · 云影方向跟随太阳方位角（默认 315° 西北光，影子投向东南）。</div>
             </div>
           </div>
@@ -413,6 +416,7 @@
           </div>
           <div class="card probe-card" data-testid="probe-card">
             <h3>当前探查 <span class="hint" id="probeCoords">—</span><span class="hint" id="probePinState">未固定</span></h3>
+            <div class="diamond-divider" id="probeDivider" aria-hidden="true"></div>
             <div id="probeContent" class="probe-empty">将鼠标悬停在地图上查看海拔、气候中文名、年均温/年降水、土壤湿度与 uuz 物理解释。</div>
             <div id="probeSoil" class="probe-soil-sec" data-testid="probe-soil"></div>
             <div class="probe-actions" id="probeActions" data-testid="probe-actions">
@@ -432,6 +436,7 @@
             <h3>书签 / 图钉 <span class="hint" id="bookmarkCount">0</span></h3>
             <div class="bookmark-add">
               <input id="bookmarkName" type="text" maxlength="40" placeholder="地点名称" data-testid="bookmark-name">
+              <select id="bookmarkIcon" title="书签图标类型（14 枚古典图标）" data-testid="bookmark-icon"></select>
               <button id="btnBookmarkAdd" data-testid="bookmark-add" title="用当前固定点新建书签（持久化到工程）">存为书签</button>
             </div>
             <div id="bookmarkList" class="bookmark-list" data-testid="bookmark-list"><div class="hint">尚无书签：点击地图固定一点后在此命名保存。</div></div>
@@ -541,6 +546,13 @@
               <div id="engineDiag" class="diag"></div>
             </div>
           </section>
+          <section class="drawer-section" data-testid="credits-pane">
+            <h4>来源与授权 <span class="hint">素材署名</span></h4>
+            <div class="card">
+              <h3>古典舆图图标套件</h3>
+              <div class="hint">14 枚地图图标 + 4 件装饰（指南针玫瑰 / 菱形分割线 / 角饰 / 标题铭牌）：来自 <b>Game-icons.net</b>（Delapouite / Lorc / Carl Olsen，CC BY 3.0）与 <b>Mapbox Maki</b>（CC0）。完整署名清单见 <code>studio/third_party/atlas_icons/ATTRIBUTION.md</code>。</div>
+            </div>
+          </section>
         </div>
       </aside>
     </div>
@@ -611,7 +623,7 @@
 <div class="modal-overlay" id="modalGallery">
   <div class="modal modal-gallery">
     <div class="modal-head">
-      <div><h2>🖼 图册与海报</h2><div class="hint">按最新地形与手绘河网一键重生成 · 1/7 月四联图 · 寒暖流季风航海图 · 罗宾逊海报 · Terray 对接</div></div>
+      <div><h2>🖼 图册与海报</h2><div class="hint">按最新地形与手绘河网一键重生成 · 1/7 月四联图 · 寒暖流季风航海图 · 罗宾逊海报 · Terray 对接</div><div class="diamond-divider" id="galleryDivider" aria-hidden="true"></div></div>
       <div class="modal-actions"><button id="btnRegenAll" class="primary">⟳ 全部重生成</button><button class="modal-close" data-close="modalGallery">✕</button></div>
     </div>
     <div class="modal-body gallery-body">
@@ -664,6 +676,7 @@
 <script src="/static/climograph.js" defer></script>
 <script src="/static/clouds.js" defer></script>
 <script src="/static/curved_labels.js" defer></script>
+<script src="/static/icon_renderer.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>
 </html>

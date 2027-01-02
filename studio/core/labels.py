@@ -33,6 +33,9 @@ SCHEMA_LABELS = 1
 LABEL_PRESETS = ("empire", "region", "river", "mountain", "strait", "city")
 #: 允许的标注来源
 LABEL_SOURCES = ("manual", "auto_river", "bookmark")
+#: 允许的点标注图标类型（与前端 ATLAS_ICON_KEYS 一致，14 枚古典舆图图标）
+LABEL_ICONS = ("capital", "city", "town", "port", "fort", "temple", "nomad",
+                "pass", "mine", "lumber", "farm", "battle", "disaster", "bookmark")
 
 #: 纯自动编号的河名（如 d8_0313 / D8·干流001 / D8支流011）不算人类可读名称
 _AUTO_RIVER_NAME = re.compile(
@@ -85,6 +88,15 @@ def validate_label(rec):
     source = str(rec.get("source") or "manual").strip().lower()
     if source not in LABEL_SOURCES:
         raise ValueError("invalid label source: %s" % source)
+    # 图标三态：字段缺失 = 未指定（前端按类型 / 来源取默认）；null = 显式不要图标
+    has_icon = "icon" in rec
+    icon = None
+    if has_icon:
+        raw_icon = rec.get("icon")
+        if raw_icon is not None:
+            icon = str(raw_icon).strip().lower()
+            if icon not in LABEL_ICONS:
+                raise ValueError("invalid label icon: %s" % raw_icon)
     raw_priority = rec.get("priority", 50)
     if raw_priority is None:
         raw_priority = 50
@@ -121,7 +133,7 @@ def validate_label(rec):
         if not (-90.0 <= lat <= 90.0):
             raise ValueError("label point lat out of range")
         pts.append({"lon": round(lon, 6), "lat": round(lat, 6)})
-    return {
+    out = {
         "id": ident,
         "text": text,
         "subtext": subtext,
@@ -131,6 +143,9 @@ def validate_label(rec):
         "points": pts,
         "source": source,
     }
+    if has_icon:
+        out["icon"] = icon
+    return out
 
 
 def read_labels(project_path):
@@ -296,6 +311,7 @@ def derive_bookmark_labels(proj):
             "min_zoom": 1.0,
             "points": [{"lon": round(lon, 6), "lat": round(lat, 6)}],
             "source": "bookmark",
+            "icon": str(b.get("icon") or "bookmark"),
         })
     return out
 

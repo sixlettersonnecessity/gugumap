@@ -37,6 +37,23 @@ from core.io_utils import (atomic_write_bytes, atomic_write_json, ensure_dir,
 APP_VERSION = "XUZHI-STUDIO-P1-001"
 WEB_DIR = Path(WEB_DIR)
 PROJECT_CACHE = {}
+
+#: 静态资源 MIME（ES module 必须以 JS MIME 返回，否则浏览器拒绝加载模块）
+STATIC_MIME = {
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+}
 PROJECT_LOCK = threading.RLock()
 JOBS = {}
 JOBS_LOCK = threading.Lock()
@@ -518,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                 target.relative_to(WEB_DIR.resolve())
             except ValueError:
                 raise ApiError("forbidden", 403)
-            self._send_file(target)
+            self._send_file(target, STATIC_MIME.get(target.suffix.lower()))
             return
         if path == "/favicon.ico":
             self._send_bytes(b"", "image/x-icon", 204)
@@ -1196,9 +1213,12 @@ class Handler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     raise ApiError("lon/lat required")
                 bid = str(body.get("id") or ("bm_" + uuid.uuid4().hex[:8]))
+                icon = str(body.get("icon") or "bookmark").strip().lower()
+                if icon not in LABELS.LABEL_ICONS:
+                    raise ApiError("invalid bookmark icon: %s" % icon)
                 doc["bookmarks"] = [b for b in doc.get("bookmarks", []) if b.get("id") != bid]
                 doc["bookmarks"].append({
-                    "id": bid, "name": name, "lon": lon, "lat": lat,
+                    "id": bid, "name": name, "lon": lon, "lat": lat, "icon": icon,
                     "created_ms": int(time.time() * 1000),
                 })
             elif action == "remove":
@@ -1210,6 +1230,14 @@ class Handler(BaseHTTPRequestHandler):
                 for b in doc.get("bookmarks", []):
                     if b.get("id") == bid:
                         b["name"] = name
+            elif action == "icon":
+                bid = str(body.get("id") or "")
+                icon = str(body.get("icon") or "").strip().lower()
+                if icon not in LABELS.LABEL_ICONS:
+                    raise ApiError("invalid bookmark icon: %s" % icon)
+                for b in doc.get("bookmarks", []):
+                    if b.get("id") == bid:
+                        b["icon"] = icon
             proj.save_bookmarks(doc)
             self._send_json({"ok": True, "bookmarks": proj.load_bookmarks()})
             return
