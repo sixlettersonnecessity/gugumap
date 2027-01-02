@@ -2177,6 +2177,8 @@
     var btn = $('btnSoilLayer');
     if (menu) menu.classList.add('hidden');
     if (pill) pill.classList.remove('soil-menu-open');
+    var bar = $('layerPill');
+    if (bar) bar.classList.remove('soil-menu-open');
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
   function setSoilLayer(kind) {
@@ -5468,6 +5470,8 @@
         var open = menu.classList.contains('hidden');
         menu.classList.toggle('hidden', !open);
         if (pill) pill.classList.toggle('soil-menu-open', open);
+        var bar = $('layerPill');
+        if (bar) bar.classList.toggle('soil-menu-open', open);
         soilBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       });
     }
