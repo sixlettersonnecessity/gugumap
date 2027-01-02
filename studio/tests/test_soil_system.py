@@ -165,3 +165,124 @@ def test_no_climate_output_returns_graceful_empty_state(tmp_path):
     assert SOIL.layer_arrays(proj) is None
     assert SOIL.legend_shares(proj) == []
     assert SOIL.parent_shares(proj) == []
+
+
+def test_soil_class_tile_leaves_ocean_transparent_and_finite(soil_world):
+    """Soil overlay must not paint ocean cells (they stay pure water) and never emits NaN."""
+    from core import render as R
+    res = SOIL.compute(soil_world)
+    factor = float(res["grid"].get("factor") or 1.0)
+    land = res["land_mask"]
+    ocean_idx = np.argwhere(~land)
+    assert len(ocean_idx) > 0, "the fixture world must contain water cells"
+    iy, ix = ocean_idx[len(ocean_idx) // 2]
+    tile = R._render_soil_tile(soil_world, "class",
+                               np.array([float(ix) * factor], dtype=np.float32),
+                               np.array([float(iy) * factor], dtype=np.float32),
+                               np.ones((1, 1), dtype=bool), 0, 1)
+    arr = np.asarray(tile)
+    assert int(arr[..., 3].max()) == 0, "ocean cells must stay transparent in the soil overlay"
+    land_idx = np.argwhere(land)
+    ly, lx = land_idx[len(land_idx) // 2]
+    tile2 = R._render_soil_tile(soil_world, "class",
+                                np.array([float(lx) * factor], dtype=np.float32),
+                                np.array([float(ly) * factor], dtype=np.float32),
+                                np.ones((1, 1), dtype=bool), 0, 1)
+    arr2 = np.asarray(tile2).astype(np.float32)
+    assert int(arr2[..., 3].max()) > 0, "land cells must receive a soil colour"
+    assert np.isfinite(arr2).all(), "soil tile must never contain NaN"
+
+
+def _srgb_to_lab(hexcol):
+    def lin(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(int(hexcol[i:i + 2], 16)) for i in (1, 3, 5))
+    X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    Y = (0.2126 * r + 0.7152 * g + 0.0722 * b)
+    Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t):
+        return t ** (1.0 / 3.0) if t > 0.008856 else (7.787 * t + 16.0 / 116.0)
+    fx, fy, fz = f(X), f(Y), f(Z)
+    return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+
+
+def _delta_e(a, b):
+    la, lb = _srgb_to_lab(a), _srgb_to_lab(b)
+    return sum((la[i] - lb[i]) ** 2 for i in range(3)) ** 0.5
+
+
+def test_wrb17_short_codes_and_distinguishable_palette():
+    """17 WRB groups: unique short codes + a palette whose colours stay apart."""
+    import re
+    codes = [c["code"] for c in SOIL.SOIL_CLASSES]
+    assert len(codes) == 17 and len(set(codes)) == 17
+    shorts = [SOIL.WRB_SHORT[c] for c in codes]
+    assert len(set(shorts)) == 17, "WRB short codes must be unique"
+    assert all(re.fullmatch(r"[A-Z]{2}", s) for s in shorts)
+    for c in SOIL.SOIL_CLASSES:
+        assert c["name"] and any("\u4e00" <= ch <= "\u9fff" for ch in c["name"]), c["code"]
+        assert re.fullmatch(r"#[0-9a-f]{6}", c["color"]), c["code"]
+    worst = 999.0
+    pair = None
+    for i, a in enumerate(SOIL.SOIL_CLASSES):
+        for b in SOIL.SOIL_CLASSES[i + 1:]:
+            d = _delta_e(a["color"], b["color"])
+            if d < worst:
+                worst, pair = d, (a["code"], b["code"])
+    assert worst >= 12.0, "two soil colours are too close: %s (dE=%.1f)" % (pair, worst)
+
+
+def test_legend_shares_report_code_short_and_land_share(soil_world):
+    shares = SOIL.legend_shares(soil_world)
+    assert shares, "a climate-complete world must expose soil shares"
+    pcts = [s["pct"] for s in shares]
+    assert pcts == sorted(pcts, reverse=True), "legend must be sorted by land share"
+    for s in shares:
+        assert s["code"] in SOIL.WRB_SHORT
+        assert s["short"] == SOIL.WRB_SHORT[s["code"]]
+        assert s["color"].startswith("#")
+        assert 0.0 < s["pct"] <= 100.0
+        assert s["count"] > 0
+    # per-class shares are rounded to 2 decimals, so the sum may exceed 100 by a hair
+    assert sum(s["pct"] for s in shares) <= 100.0 + 0.05 * len(shares)
+
+
+def test_point_reports_dominant_soil_and_companions(soil_world):
+    res = SOIL.compute(soil_world)
+    lon, lat = _land_point(res)
+    pt = SOIL.point(soil_world, lon, lat)
+    assert pt["available"] is True
+    dom = pt["dominant_soil"]
+    assert dom["code"] in SOIL.WRB_SHORT
+    assert dom["short"] == SOIL.WRB_SHORT[dom["code"]]
+    assert 0.0 <= dom["pct"] <= 100.0
+    comps = pt["companions"]
+    assert 1 <= len(comps) <= 3
+    for c in comps:
+        assert c["short"] == SOIL.WRB_SHORT[c["code"]]
+        assert 0.0 <= c["pct"] <= 100.0
+    assert pt["all_members"][0]["code"] == dom["code"]
+    # ocean cells never report a soil class
+    ocean_idx = np.argwhere(~res["land_mask"])
+    if len(ocean_idx):
+        iy, ix = ocean_idx[0]
+        h = int(res["grid"]["h"])
+        w = int(res["grid"]["w"])
+        olon = -180.0 + (int(ix) + 0.5) / w * 360.0
+        olat = 90.0 - (int(iy) + 0.5) / h * 180.0
+        opt = SOIL.point(soil_world, olon, olat)
+        assert opt["available"] is False
+        assert opt.get("is_land") is False
+
+
+def test_soil_layer_entry_and_dominant_readout_are_wired():
+    html = (STUDIO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert "主导优势土壤（WRB 17 类）" in html
+    app = (STUDIO_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "'class': '主导优势土壤（WRB 17 类）'" in app
+    assert "soilCapHtml" in app
+    assert "probe-soil-dominant" in app
+    assert "soil-lg-code" in app
+    assert "WRB_SHORT" in (STUDIO_ROOT / "core" / "soil.py").read_text(encoding="utf-8")

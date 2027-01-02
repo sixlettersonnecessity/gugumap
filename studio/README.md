@@ -208,3 +208,6 @@ Terrain Diffusion 精炼插件：设置 `GEO_TERRAIN_DIFFUSION_DIR` 指向本地
 
   输出到 screenshots/：webgl2_v2_before_after_relief.png（修复前 205°/38° 无长投影 vs 修复后 315°/20° + 16 步长投影 + 谷底微雾 + 宏微分离，同机位 -16.0°,36.0° @ 12×）、webgl2_v2_farmland_and_city.png（人文叠加开启 14× 低地河谷农田/城镇/土路 + 30× 雪山零误铺 inset）、webgl2_v2_swiftshader_check.png；脚本断言默认参数/滑块/按钮生成往返/长投影开关差分/人文低地差分/雪山差分≈0/无报错无外网请求/FPS。
 
+- XUZHI-SOIL-002（主导优势土壤图层收尾）：`[分析图层 ▾]` 菜单项改名「主导优势土壤（WRB 17类）」，WebGL2 与 Canvas2D 两套底图下均为半透明叠合地形晕渲（alpha 0.78），海洋与湖泊保持纯水域着色（土壤瓦片 alpha=0，绝不染陆地土壤色）；17 类 WRB 配色重排为互相拉得开的色带（最小配对 CIE76 ΔE 15.6，单测阈值 ≥12），并新增 WRB 短码表 CH/FL/LV/KS/VR/CA/FR/NT/PZ/HS/GL/SC/AR/LP/CR/AN/AT；动态图例卡按陆地占比降序列出当前工程实际出现的土类（色块 + 中文名 + WRB 短码 + 陆地占比 %，图例体内滚动）；悬停 / 点选任意陆地格时，左下极简悬浮胶囊与右上探查卡同步显示「主导土类 X 62%（伴生: Y 24% · Z 14%）」；无气候输出的工程优雅空态（提示先重算气候，零 NaN、零崩溃）。
+- 验收截图：screenshots/soil_dominant_layer_live.png（terra_nova 实拍：主导优势土壤分带 + 山体晕渲 + 完整 WRB 图例 + 悬停主/伴生读数；0 console error / 0 pageerror / 0 外网请求）。
+

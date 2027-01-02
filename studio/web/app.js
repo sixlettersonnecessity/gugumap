@@ -24,6 +24,7 @@
     soilBrush: { kind: 'parent', value: 'granite_acid', radius: 3 },
     soilProbeKey: '',
     soilProbeRes: null,
+    soilProbeResKey: '',
     soilProbeTimer: null,
     soilLegendToken: 0,
     soilStatusUserMsg: false,
@@ -2038,24 +2039,69 @@
     }
     return '<div class="tipClimate"><span class="sw" style="background:#12304a"></span>' + (d.is_land ? '未知气候' : '海洋格（仅 SST，不读陆地气温）') + '</div>';
   }
-  function renderHover() {
-    var h = App.hover;
-    if (!h.active || !h.data) return;
-    var d = h.data;
-    var tip = $('hoverTip');
-    var soilTxt = (d.soil_moisture !== null && d.soil_moisture !== undefined)
+  /* --- 主导优势土壤：伴生土类 / 悬停读数（XUZHI-SOIL-002） --- */
+  function hoverSoilMoistTxt(d) {
+    return (d.soil_moisture !== null && d.soil_moisture !== undefined)
       ? ('土壤湿度 <b>' + fmt(d.soil_moisture, 3) + '</b> · ' + esc(d.soil_note || ''))
       : (d.is_land ? '土壤湿度 —（暂无气候输出）' : '土壤湿度 —（海洋格不参与陆地土壤湿度）');
-    // 左下极简 1 行胶囊：坐标 · 地貌 · 气候 · 年均温/年降水 · 土壤湿度 · 解释来源
-    var cap = '<span class="cap-dot"></span>' +
+  }
+  function soilCompanionParts(pt, limit) {
+    var comps = (pt && pt.companions) || [];
+    var parts = [];
+    for (var i = 0; i < comps.length; i++) {
+      if (!comps[i] || !comps[i].name) continue;
+      parts.push(esc(comps[i].name) + ' ' + fmt(comps[i].pct, 0) + '%');
+      if (parts.length >= limit) break;
+    }
+    return parts;
+  }
+  function currentSoilPoint() {
+    var h = App.hover;
+    if (!h || !h.active) return null;
+    var key = fmt(h.lon, 2) + ',' + fmt(h.lat, 2);
+    if (App.soilProbeResKey !== key) return null;
+    var res = App.soilProbeRes;
+    return (res && res.point) ? res.point : null;
+  }
+  function soilDominantHtml(pt) {
+    if (!pt || !pt.available || !pt.dominant_soil) return '<span class="probe-caliber">读取中…</span>';
+    var dom = pt.dominant_soil;
+    var parts = soilCompanionParts(pt, 3);
+    return '<span class="sw" style="background:' + esc(dom.color || '#888888') + '"></span>' +
+      '<b style="color:' + esc(dom.color || '#e6c99c') + '">' + esc(dom.name || '—') + '</b>' +
+      ' <span class="soil-lg-code">' + esc(dom.short || dom.code || '') + '</span>' +
+      ' <b>' + fmt(dom.pct, 0) + '%</b>' +
+      (parts.length ? '<span class="soil-comp">（伴生: ' + parts.join(' · ') + '）</span>' : '');
+  }
+  function soilCapHtml() {
+    if (App.soilLayer !== 'class') return '';
+    var pt = currentSoilPoint();
+    if (!pt || !pt.available || !pt.dominant_soil) return '';
+    var dom = pt.dominant_soil;
+    var parts = soilCompanionParts(pt, 2);
+    return '<span class="cap-sep">·</span><span class="cap-soil">主导土类 <b>' + esc(dom.name || '—') +
+      '</b> ' + fmt(dom.pct, 0) + '%' +
+      (parts.length ? '（伴生: ' + parts.join(' · ') + '）' : '') + '</span>';
+  }
+  function hoverCapHtml(d, soilTxt) {
+    return '<span class="cap-dot"></span>' +
       fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°' +
+      soilCapHtml() +
       '<span class="cap-sep">·</span>' + esc(d.surface || (d.is_land ? '陆地' : '海洋')) + ' ' + fmt(d.elevation_m, 0) + ' m' +
       '<span class="cap-sep">·</span>' + esc(d.climate_name || (d.is_land ? '未知气候' : '海洋格（仅 SST）')) +
       '<span class="cap-sep">·</span>年均温 <b>' + fmt(d.annual_temp_c, 2) + '°C</b>' +
       '<span class="cap-sep">·</span>年降水 <b>' + fmt(d.annual_precip_mm, 0) + ' mm</b>' +
       '<span class="cap-sep">·</span>' + soilTxt +
       '<span class="cap-sep">·</span><span class="cap-src">' + esc(d.explain_source || 'explain') + '</span>';
-    tip.innerHTML = cap;
+  }
+  function renderHover() {
+    var h = App.hover;
+    if (!h.active || !h.data) return;
+    var d = h.data;
+    var tip = $('hoverTip');
+    var soilTxt = hoverSoilMoistTxt(d);
+    // 左下极简 1 行胶囊：坐标 · 地貌 · 气候 · 年均温/年降水 · 土壤湿度 · [主导优势土壤] · 解释来源
+    tip.innerHTML = hoverCapHtml(d, soilTxt);
     tip.style.display = 'block';
     // right probe card
     $('probeCoords').textContent = fmt(d.lon, 2) + '°, ' + fmt(d.lat, 2) + '°';
@@ -2075,6 +2121,7 @@
       '<div class="k">距海 / 海流</div><div class="v">' + esc(d.ocean_distance_note || '—') + '</div>' +
       '<div class="k">地形雨影</div><div class="v">' + esc(d.rain_shadow || '—') + '</div>' +
       sweRow + calibRow +
+      (App.soilLayer === 'class' ? '<div class="k">主导优势土壤</div><div class="v" id="probeSoilDominant" data-testid="probe-soil-dominant">' + soilDominantHtml(currentSoilPoint()) + '</div>' : '') +
       '</div>' + climateLineHTML(d) +
       '<div class="probe-soil">' + soilTxt + '</div>' +
       (d.override_note ? '<div class="probe-soil" style="background:rgba(217,180,108,.09);border-color:rgba(217,180,108,.3);color:#f0dcb4">手动覆写：' + esc(d.override_note) + '</div>' : '') +
@@ -2092,7 +2139,7 @@
   /* ---------------- soil & geology analysis layer (XUZHI-SOIL-001) ---------------- */
   var SOIL_LAYER_LABELS = {
     '': '无（常规视图）',
-    'class': '土壤类型 · WRB 17 类',
+    'class': '主导优势土壤（WRB 17 类）',
     'fertility': '自然肥力 · 0–100',
     'parent': '母质基岩 · 5 类',
     'mineral': '成矿概率 · 金属/煤石/盐',
@@ -2177,12 +2224,14 @@
   function renderSoilLegendRows(box, head, layer, res) {
     var body = '';
     if (layer === 'class') {
-      body += '<div class="lgDesc">优势土类（WRB 2022 精选 17 类）· 右侧为陆地占比 %。</div>';
+      body += '<div class="lgDesc">主导优势土壤（WRB 2022 精选 17 类）· 按陆地占比排序 · 悬停地图可读「主导 / 伴生」土类。</div>';
       var shares = res.shares || [];
       for (var i = 0; i < shares.length; i++) {
         var s = shares[i];
-        body += '<div class="lgRow soil-lg-row"><span class="sw" style="background:' + esc(s.color) + '"></span>' +
+        body += '<div class="lgRow soil-lg-row" data-soil-code="' + esc(s.code || '') + '">' +
+          '<span class="sw" style="background:' + esc(s.color) + '"></span>' +
           '<span class="lgName">' + esc(s.name) + '</span>' +
+          '<span class="soil-lg-code" title="WRB ' + esc(s.code || '') + '">' + esc(s.short || s.code || '') + '</span>' +
           '<span class="soil-lg-pct">' + fmt(s.pct, 2) + '%</span></div>';
       }
       if (!shares.length) body += '<div class="lgDesc">陆地暂无优势土类。</div>';
@@ -2209,7 +2258,7 @@
       body += '<div class="lgGrad" style="background:' + SOIL_GRADIENTS.entropy + '"></div>';
       body += '<div class="lgTicks"><span>0 确定</span><span>0.5</span><span>1 极不确定</span></div>';
     }
-    box.innerHTML = head + body;
+    box.innerHTML = head + '<div class="lgBody">' + body + '</div>';
   }
   function loadProbeSoil(lon, lat) {
     var box = $('probeSoil');
@@ -2229,7 +2278,14 @@
         .then(function (res) {
           if (App.soilProbeKey !== key) return;
           App.soilProbeRes = res;
+          App.soilProbeResKey = key;
           renderProbeSoil(box, res);
+          var domEl = $('probeSoilDominant');
+          if (domEl) domEl.innerHTML = soilDominantHtml((res && res.point) ? res.point : null);
+          var tip = $('hoverTip');
+          if (tip && App.soilLayer === 'class' && App.hover.active && App.hover.data) {
+            tip.innerHTML = hoverCapHtml(App.hover.data, hoverSoilMoistTxt(App.hover.data));
+          }
         })
         .catch(function () { /* keep the graceful empty state */ });
     }, 120);
@@ -2288,13 +2344,22 @@
       minHtml += '<span class="soil-mineral"><span class="prob-tag">概率</span>' + esc(minRows[q][1]) + ' <b>' + fmt(min[mk], 3) + '</b></span>';
     }
     var dom = pt.dominant_soil || {};
+    var domParts = soilCompanionParts(pt, 3);
+    var domLine = '<div class="soil-dominant" data-testid="probe-soil-dominant-line">' +
+      '<span class="sw" style="background:' + esc(dom.color || '#888888') + '"></span>' +
+      '<span class="soil-dominant-name">' + esc(dom.name || '—') + '</span>' +
+      '<span class="soil-lg-code">' + esc(dom.short || dom.code || '') + '</span>' +
+      '<b>' + fmt(dom.pct, 0) + '%</b>' +
+      (domParts.length ? '<span class="soil-comp">（伴生: ' + domParts.join(' · ') + '）</span>' : '') +
+      '</div>';
     box.innerHTML = head +
       '<div class="probe-soil-block">' +
+      domLine +
       '<div class="soil-stack">' + bar + '</div>' + names +
       '<div class="soil-prop-grid">' + ph + '</div>' +
       '<div class="soil-legend-line">质地三元 砂 <b>' + fmt(p.sand_pct, 1) + '%</b> · 粉 <b>' + fmt(p.silt_pct, 1) + '%</b> · 粘 <b>' + fmt(p.clay_pct, 1) + '%</b></div>' + tex +
       '<div class="soil-legend-line">TWI <b>' + fmt(pt.twi, 2) + '</b> · HAND <b>' + fmt(pt.hand_m, 1) + ' m</b> · 坡度 <b>' + fmt(pt.slope_deg, 2) + '°</b> · 海拔 <b>' + fmt(pt.elevation_m, 0) + ' m</b></div>' +
-      '<div class="soil-legend-line">优势土类 <b style="color:' + esc(dom.color || '#ffffff') + '">' + esc(dom.name || '—') + '</b> · 不确定性熵 <b>' + fmt(pt.uncertainty_entropy, 3) + '</b></div>' +
+      '<div class="soil-legend-line">优势土类 <b style="color:' + esc(dom.color || '#ffffff') + '">' + esc(dom.name || '—') + '</b> <span class="soil-lg-code">' + esc(dom.short || dom.code || '') + '</span> ' + fmt(dom.pct, 0) + '% · 不确定性熵 <b>' + fmt(pt.uncertainty_entropy, 3) + '</b></div>' +
       '<div class="soil-legend-line">母质 <b>' + esc(par.name || '—') + '</b> <span class="badge b-pro">' + esc(par.source || '—') + '</span></div>' +
       '<div class="soil-legend-line">人类改造 <b>' + esc(anth.name || '—') + '</b> <span class="badge b-warn">' + esc(anth.source || '—') + '</span></div>' +
       '<div class="soil-mineral-row">' + minHtml + '</div>' +
